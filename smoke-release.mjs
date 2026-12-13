@@ -230,7 +230,7 @@ async function setupFixture(state) {
         return reply(200,{nativeTimes:step.nativeTimes});
       }
       return step.status ? reply(step.status, { error: 'fixture_unavailable' })
-        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink, mapLinkRetry:step.mapLinkRetry,skinLink:step.skinLink });
+        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink, mapLinkRetry:step.mapLinkRetry,skinLink:step.skinLink,timesLines:step.timesLines });
     } catch (error) {
       state.errors.push(error.message);
       return reply(500, { error: 'invalid_smoke_exchange' });
@@ -604,10 +604,13 @@ try {
     player.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
     await until('DDNet chat reply to ' + prompt, () => {
       assert.deepEqual(state.errors, []);
-      return chat.slice(start).some(row => row.message.includes(step.reply) && (whisper
-        ? row.team === 3 && row.message.startsWith('AI Tee: ')
-        : row.team === 0 && row.author?.ClientInfo?.name === 'AI Tee'));
-    }, 12000);
+      const messages=chat.slice(start).filter(row=>whisper
+        ? row.team===3&&row.message.startsWith('AI Tee: ')
+        : row.team===0&&row.author?.ClientInfo?.name==='AI Tee');
+      if(!step.timesLines)return messages.some(row=>row.message.includes(step.reply));
+      const expected=[step.timesLines[0],...step.timesLines.slice(1).map(line=>'• '+line)];
+      return expected.every((line,index)=>messages[index]?.message===(whisper?'AI Tee: ':'')+line);
+    }, step.timesLines?32000:12000);
     if (whisper) assert.ok(!chat.slice(start).some(row => row.team === 0 && row.message.includes(step.reply)));
     assert.equal(state.pending.length, 0);
     // The release client intentionally rate-limits regular answers.
@@ -615,6 +618,9 @@ try {
   }
   await exchange('/times', {question:'/times',reply:'Игровой сервер',commandLanguage:'ru',
     nativeTimes:{map:firstMap,player:'',start:1,lang:'ru'}},true);
+  const timesLines=[secondMap+' · Архив 13 дек. UTC',...Array.from({length:5},(_,index)=>
+    '[GER] Runner '+index+' · 01:02.30 · 2 дн. назад')];
+  await exchange('/times '+secondMap,{question:'/times '+secondMap,reply:timesLines.join('\n'),commandLanguage:'ru',timesLines},true);
   await exchange('/top', {question:'/top',reply:'Top five fixture.',commandLanguage:'ru'});
   await exchange('/teamtop5 '+firstMap, {question:'/teamtop5 '+firstMap,reply:'Team top five fixture.',commandLanguage:'ru'});
   await exchange('/points Solo Cireme', {question:'/points Solo Cireme',reply:'Category points fixture.',commandLanguage:'ru'});

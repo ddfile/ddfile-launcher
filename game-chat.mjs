@@ -342,6 +342,22 @@ function splitAtWord(text, size) {
   return [first, text.slice(first.length).trimStart()];
 }
 
+export function gameTimesChatLines(lines, nickname, budget = limit) {
+  return lines.slice(0,6).filter(line=>typeof line==='string').map(line=>line.replace(/[\p{Cc}\p{Cf}]/gu,' ')
+    .replace(/\s+/gu,' ').trim()).filter(Boolean).map((line,index)=>{
+    const prefix=index?'• ':nickname?nickname+': ':'';
+    const room=budget-[...prefix].length;
+    const chars=[...line];
+    return prefix+(chars.length>room?chars.slice(0,room-1).join('')+'…':line);
+  });
+}
+
+export function gameTimesChatDelay(length,whisper,elapsed,score) {
+  // DDNet also charges a chat score per message, including whispers.
+  const interval=whisper?2200:Math.max(2200,Math.ceil(length/32)*1000+150);
+  return Math.max(0,interval-elapsed,(score+250-750)*20-elapsed);
+}
+
 export function gameChatLines(nickname, reply, budget = limit, page = {}) {
   page.remaining = "";
   const clean = value => String(value || '')

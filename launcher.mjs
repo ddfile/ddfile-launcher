@@ -11,10 +11,11 @@ import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell, safeStorage } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
+import { gameChatLines, gameTimesChatLines, gameTimesChatDelay, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
   readGameReport,localSkinCommand,localClanCommand } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, createNativeTimes, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
@@ -331,6 +332,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
     const dnd = createGameDnd();
     const recentPublic = new Map();
     const nativeTimes = createNativeTimes(message=>client.game.Say(message),active.abort.signal);
+    let timesLastSent=-Infinity, timesChatScore=0;
     client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); recentPublic.clear(); });
     client.on('snapshot', () => {
       const snapshot = client.SnapshotUnpacker;
@@ -918,7 +920,8 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           if(rows&&active.mapName===map){
             const source=commandText(lang,'Game server','Игровой сервер','Spielserver','游戏服务器');
             const empty=commandText(lang,'No finishes in this range.','В этом диапазоне финишей нет.','Keine Abschlüsse in diesem Bereich.','该范围内没有通关记录。');
-            data={reply:[[map,player,source].filter(Boolean).join(' · '),...(rows.length?rows:[empty])].join('\n')};
+            const timesLines=[[map,player,source].filter(Boolean).join(' · '),...(rows.length?rows:[empty])];
+            data={reply:timesLines.join('\n'),timesLines};
             if(rows.length===5&&start+5<=100)data.dialogue={kind:'game-command-times',actor:name,map,player,start:start+5,
               at:Date.now(),snapshot:null,hasMore:true};
           }else{
@@ -1011,6 +1014,25 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           say(formatReply(commandText(commandLanguage,'Link is too long for game chat. Search by name on '+new URL(gameLink).hostname+'.','Ссылка не помещается в игровой чат. Найди по названию на '+new URL(gameLink).hostname+'.','Der Link ist für den Spielchat zu lang. Suche nach dem Namen auf '+new URL(gameLink).hostname+'.','链接超出游戏聊天长度限制。请在 '+new URL(gameLink).hostname+' 按名称搜索。'))[0]);
           active.lastReply = Date.now();
           return;
+        }
+        if (Array.isArray(data.timesLines)) {
+          const rows=gameTimesChatLines(data.timesLines,whisper?'':nickname,replyBudget);
+          if(rows.length){
+            remember(data.reply,data.dialogue);
+            active.conversations.get(conversationKey).feedbackReceipt=data.feedbackReceipt;
+            for(const row of rows){
+              const delay=gameTimesChatDelay([...row].length,whisper,performance.now()-timesLastSent,timesChatScore);
+              if(delay)await wait(Math.ceil(delay),undefined,{signal:active.abort.signal});
+              if(session!==active||active.stopping||(active.ownerState&&active.ownerState()!=='present')||
+                 client.SnapshotUnpacker.getObjClientInfo(client_id)?.name!==name)break;
+              if(say(row)===false)break;
+              const now=performance.now();
+              timesChatScore=Math.max(0,timesChatScore-(now-timesLastSent)/20)+250;
+              timesLastSent=now;
+              active.lastReply=Date.now();
+            }
+            return;
+          }
         }
         const page = {};
         const [first, second] = formatReply(data.reply, page);
