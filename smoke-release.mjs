@@ -230,7 +230,8 @@ async function setupFixture(state) {
         return reply(200,{nativeTimes:step.nativeTimes});
       }
       return step.status ? reply(step.status, { error: 'fixture_unavailable' })
-        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink, mapLinkRetry:step.mapLinkRetry,skinLink:step.skinLink,timesLines:step.timesLines });
+        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink,
+          mapLinkRetry:step.mapLinkRetry,skinLink:step.skinLink,timesLines:step.timesLines,chatLines:step.chatLines });
     } catch (error) {
       state.errors.push(error.message);
       return reply(500, { error: 'invalid_smoke_exchange' });
@@ -602,15 +603,16 @@ try {
     const start = chat.length;
     state.pending.push(step);
     player.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
+    const lines=step.chatLines||step.timesLines;
     await until('DDNet chat reply to ' + prompt, () => {
       assert.deepEqual(state.errors, []);
       const messages=chat.slice(start).filter(row=>whisper
         ? row.team===3&&row.message.startsWith('AI Tee: ')
         : row.team===0&&row.author?.ClientInfo?.name==='AI Tee');
-      if(!step.timesLines)return messages.some(row=>row.message.includes(step.reply));
-      const expected=[step.timesLines[0],...step.timesLines.slice(1).map(line=>'• '+line)];
+      if(!lines)return messages.some(row=>row.message.includes(step.reply));
+      const expected=[lines[0],...lines.slice(1).map(line=>step.timesLines?'• '+line:line)];
       return expected.every((line,index)=>messages[index]?.message===(whisper?'AI Tee: ':'')+line);
-    }, step.timesLines?32000:12000);
+    }, lines?38000:12000);
     if (whisper) assert.ok(!chat.slice(start).some(row => row.team === 0 && row.message.includes(step.reply)));
     assert.equal(state.pending.length, 0);
     // The release client intentionally rate-limits regular answers.
@@ -624,6 +626,9 @@ try {
   await exchange('/top', {question:'/top',reply:'Top five fixture.',commandLanguage:'ru'});
   await exchange('/teamtop5 '+firstMap, {question:'/teamtop5 '+firstMap,reply:'Team top five fixture.',commandLanguage:'ru'});
   await exchange('/points Solo Cireme', {question:'/points Solo Cireme',reply:'Category points fixture.',commandLanguage:'ru'});
+  const chatLines=['DDNet · Solo · Очки Rank · Top 5',...Array.from({length:5},(_,index)=>
+    '#'+(index+1)+' Runner '+index+' · '+(500-index))];
+  await exchange('/top5rankpoints Solo',{question:'/top5rankpoints Solo',reply:chatLines.join('\n'),commandLanguage:'ru',chatLines},true);
   await exchange('/ранкпоинты Cireme соло', {question:'/ранкпоинты Cireme соло',reply:'Category rank points fixture.',commandLanguage:'ru'});
   await exchange('/вики Hook', {question:'/вики Hook',reply:'Wiki source fixture.',commandLanguage:'ru'});
   await exchange('/версия tclient', {question:'/версия tclient',reply:'Client release fixture.',commandLanguage:'ru'});

@@ -15,7 +15,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, gameTimesChatLines, gameTimesChatDelay, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
+import { gameChatLines, gameListChatLines, gameListChatDelay, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
   readGameReport,localSkinCommand,localClanCommand } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, createNativeTimes, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
@@ -332,7 +332,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
     const dnd = createGameDnd();
     const recentPublic = new Map();
     const nativeTimes = createNativeTimes(message=>client.game.Say(message),active.abort.signal);
-    let timesLastSent=-Infinity, timesChatScore=0;
+    let listLastSent=-Infinity, listChatScore=0;
     client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); recentPublic.clear(); });
     client.on('snapshot', () => {
       const snapshot = client.SnapshotUnpacker;
@@ -1015,20 +1015,21 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           active.lastReply = Date.now();
           return;
         }
-        if (Array.isArray(data.timesLines)) {
-          const rows=gameTimesChatLines(data.timesLines,whisper?'':nickname,replyBudget);
+        const chatLines=data.chatLines||data.timesLines;
+        if (Array.isArray(chatLines)) {
+          const rows=gameListChatLines(chatLines,whisper?'':nickname,replyBudget);
           if(rows.length){
             remember(data.reply,data.dialogue);
             active.conversations.get(conversationKey).feedbackReceipt=data.feedbackReceipt;
             for(const row of rows){
-              const delay=gameTimesChatDelay([...row].length,whisper,performance.now()-timesLastSent,timesChatScore);
+              const delay=gameListChatDelay([...row].length,whisper,performance.now()-listLastSent,listChatScore);
               if(delay)await wait(Math.ceil(delay),undefined,{signal:active.abort.signal});
               if(session!==active||active.stopping||(active.ownerState&&active.ownerState()!=='present')||
                  client.SnapshotUnpacker.getObjClientInfo(client_id)?.name!==name)break;
               if(say(row)===false)break;
               const now=performance.now();
-              timesChatScore=Math.max(0,timesChatScore-(now-timesLastSent)/20)+250;
-              timesLastSent=now;
+              listChatScore=Math.max(0,listChatScore-(now-listLastSent)/20)+250;
+              listLastSent=now;
               active.lastReply=Date.now();
             }
             return;

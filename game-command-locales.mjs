@@ -6,6 +6,9 @@ const names = {
 };
 const canonical = 'rank teamrank rankpoints teampoints stats playtime finishes last cp progress activity partners clan skin colors watch map mapstats maps pick next skip timer stopwatch dnd language more reset report about cmdlist help'.split(' ');
 const extra={ru:{points:'очки',top:'топ',teamtop:'тимтоп','67':'67'},de:{points:'punkte',top:'top',teamtop:'teamtop','67':'67'},zh:{points:'积分',top:'前五',teamtop:'团队前五','67':'67'}};
+Object.assign(extra.ru,{top5points:'топочков',top5rankpoints:'топранкпоинтов',top5teampoints:'топтимпоинтов'});
+Object.assign(extra.de,{top5points:'punkterangliste',top5rankpoints:'rangpunkterangliste',top5teampoints:'teampunkterangliste'});
+Object.assign(extra.zh,{top5points:'积分前五',top5rankpoints:'排名积分前五',top5teampoints:'团队积分前五'});
 for(const [lang,rows] of Object.entries({"ru": {"wiki": "вики", "bind": "бинд", "version": "версия", "news": "новости", "streams": "стримы", "developers": "разработчики", "files": "файлы", "updates": "обновления"}, "de": {"wiki": "wiki", "bind": "belegung", "version": "version", "news": "neuigkeiten", "streams": "streams", "developers": "entwickler", "files": "dateien", "updates": "änderungen"}, "zh": {"wiki": "百科", "bind": "绑定", "version": "版本", "news": "新闻", "streams": "直播", "developers": "开发者", "files": "文件", "updates": "更新记录"}}))Object.assign(extra[lang],rows);
 const primary = Object.fromEntries(Object.entries(names).map(([lang, value]) => [lang, Object.fromEntries(canonical.map((name, i) => [name, value.split(' ')[i]]))]));
 for(const lang of Object.keys(extra))Object.assign(primary[lang],extra[lang]);
@@ -16,6 +19,7 @@ for (const [language, rows] of Object.entries(primary)) for (const [name, alias]
 for (const [alias,name,language] of [
   ['поинты','points','ru'],['топ5','top','ru'],['top5','top',''],['teamtop5','teamtop',''],['teamrankpoints','teampoints',''],['топкоманд','teamtop','ru'],['топтим','teamtop','ru'],['teamtopfive','teamtop',''],['pt','playtime',''],['commands','cmdlist',''],['еще','more','ru'],
   ['очкиранга','rankpoints','ru'],['очкитимранга','teampoints','ru'],['о','about','ru'],
+  ['top5teamrankpoints','top5teampoints',''],
   ['abschluesse','finishes','de'],['aktivitaet','activity','de'],['ueberspringen','skip','de'],
   ['zuruecksetzen','reset','de'],['ueber','about','de'],['指令','cmdlist','zh'],
 ]) aliases.set(alias,{name,language});

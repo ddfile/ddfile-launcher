@@ -19,6 +19,9 @@ export const GAME_COMMANDS = [
   {...row('67','chat','/67','67','67','67','67'),hidden:true},
   row('rankpoints','stats','/rankpoints [player] [category]','Rank points and position, global or by category','Rank points и место: общие или по категории','Rank-Punkte und Platz, global oder je Kategorie','总计或按类别查询 Rank 积分及排名'),
   row('teampoints','stats','/teampoints [player] [category]','Team Rank points and position, global or by category','Team Rank points и место: общие или по категории','Team-Rank-Punkte und Platz, global oder je Kategorie','总计或按类别查询 Team Rank 积分及排名'),
+  row('top5points','stats','/top5points [category]','Top five by completion points','Пять лидеров по очкам прохождений','Top fünf nach Abschlusspunkten','通关积分前五名'),
+  row('top5rankpoints','stats','/top5rankpoints [category]','Top five by Rank points','Пять лидеров по очкам Rank','Top fünf nach Rank-Punkten','Rank 积分前五名'),
+  row('top5teampoints','stats','/top5teampoints [category]','Top five by Team Rank points','Пять лидеров по очкам Team Rank','Top fünf nach Team-Rank-Punkten','Team Rank 积分前五名'),
   row('stats','stats','/stats [player]','DDNet player overview','Обзор игрока DDNet','DDNet-Spielerübersicht','DDNet 玩家概况'),
   row('playtime','stats','/playtime [player] [map]','DDStats playtime on a map','Плейтайм на карте из DDStats','DDStats-Spielzeit auf einer Karte','DDStats 地图游玩时长'),
   row('finishes','stats','/finishes [player] [map]','Number of finishes on a map','Число финишей на карте','Anzahl der Kartenabschlüsse','地图通关次数'),
@@ -55,7 +58,8 @@ export const commandSurfaces=name=>gameOnly.has(name)?['game']:['game','discord'
 export const surfaceName=(surface,lang='en')=>({game:commandText(lang,'Game','Игра','Spiel','游戏'),discord:'Discord',web:commandText(lang,'Website','Сайт','Webseite','网站')})[surface];
 export function readGameCommand(question) {
   if(typeof question!=='string')return null;
-  const q=question.trim()==='67'?'/67':question.trim();
+  const trimmed=question.trim();
+  const q=/^(?:67$|top5(?:rank|team(?:rank)?)?points(?:\s|$))/iu.test(trimmed)?'/'+trimmed:trimmed;
   if(!q.startsWith('/'))return null;
   if ([...q].length > 240 || /[\p{Cc}\p{Cf}]/u.test(q)) return {error:'syntax'};
   const match = /^\/(67|[\p{L}][\p{L}\p{M}\p{N}]*)(?:\s+(.*))?$/iu.exec(q);
@@ -90,6 +94,7 @@ export function commandHelp(name='',lang='en') {
   const sample={
     rank:'/rank anima · /rank Player Anima',teamrank:'/teamrank anima · /teamrank Player Anima',
     points:'/points · /points Solo · /points Player solo',rankpoints:'/rankpoints · /rankpoints Solo Player · /rankpoints Player solo',teampoints:'/teampoints · /teampoints Player brutal',top:'/top · /top anima · /top5 anima · /top Anima team',teamtop:'/teamtop · /teamtop anima · /teamtop5 anima',
+    top5points:'/top5points · /top5points Solo',top5rankpoints:'/top5rankpoints · /top5rankpoints Solo',top5teampoints:'/top5teampoints · /top5teampoints Brutal',
     stats:'/stats · /stats Player',playtime:'/playtime · /playtime Player · /playtime Anima · /playtime Player Anima',
     finishes:'/finishes · /finishes Player Anima',last:'/last · /last Player 5',
     times:'/times · /times Anima · /times Kobra 3 fomjn · /times fomjn 4',
@@ -171,6 +176,7 @@ export function commandHelp(name='',lang='en') {
     '可组合作者、类别、星级、最低/最高及已索引的武器条件。/next 翻页；/skip 排除推荐。未通关/一起/复赛使用已保存 DDNet 通关记录。');
   if(name==='top'||name==='teamtop')target=commandText(lang,'Game: current map by default. Discord/website: add a map name. /top5 is an alias of /top; /teamtop5 is an alias of /teamtop.','В игре — текущая карта по умолчанию. В Discord и на сайте укажи карту. /top5 = /top; /teamtop5 = /teamtop.','Im Spiel gilt ohne Angabe die aktuelle Karte. In Discord und auf der Webseite ist ein Kartenname erforderlich. /top5 = /top; /teamtop5 = /teamtop.','游戏内默认查询当前地图；Discord 和网站中需指定地图。/top5 = /top；/teamtop5 = /teamtop。');
   if(['points','rankpoints','teampoints'].includes(name))target=commandText(lang,'Without a nickname: you. Category and nickname may be in either order. Omit category for global points.','Без ника — ты. Категорию и ник можно указать в любом порядке. Без категории — общие очки.','Ohne Namen: du. Kategorie und Name können in beliebiger Reihenfolge stehen. Ohne Kategorie: globale Punkte.','未指定昵称时查询自己。类别和昵称可按任意顺序输入，省略类别则查询总积分。');
+  if(['top5points','top5rankpoints','top5teampoints'].includes(name))target=commandText(lang,'Omit the category for the global leaderboard.','Без категории показывается общий зачёт.','Ohne Kategorie wird die Gesamtrangliste angezeigt.','省略类别时显示总榜。');
   return [commandUsage(spec),spec.text[lang]||spec.text.en,sample,target].filter(Boolean).join('\n');
 }
 export function commandError(command,lang='en') {
