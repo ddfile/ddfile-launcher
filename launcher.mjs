@@ -1054,16 +1054,16 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
 }
 
 const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
-let resizeLock;
 let checkingConnection = false;
 app.whenReady().then(async () => {
   loadGameSettings();
   const workHeight=screen.getPrimaryDisplay().workArea.height;
   const zoomFactor=Math.min(1,Math.max(0.72,(workHeight-40)/660));
   window = new BrowserWindow({
-    width:460,height:Math.min(535,workHeight),resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'DDFile Launcher',icon:here('ai-tee.ico'),
+    width:460,height:Math.min(535,workHeight),resizable:true,maximizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'DDFile Launcher',icon:here('ai-tee.ico'),
     webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,zoomFactor},
   });
+  window.on('will-resize',event=>event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
   const liveMirror = createLiveMirror({
@@ -1185,15 +1185,7 @@ app.whenReady().then(async () => {
     if(viewport>=contentHeight&&viewport<=contentHeight+3)return;
     const height=Math.min(available,bounds.height+Math.round((contentHeight+2-viewport)*scale));
     const top = Math.max(y, Math.min(bounds.y, y + available - height));
-    if (bounds.height !== height || bounds.y !== top) {
-      clearTimeout(resizeLock);
-      window.setResizable(true);
-      window.setBounds({ ...bounds, y: top, height });
-      // Let Windows deliver the content resize before fixing the frame size.
-      resizeLock = setTimeout(() => {
-        if(!window.isDestroyed())window.setResizable(false);
-      }, 100);
-    }
+    if(bounds.height!==height||bounds.y!==top)window.setBounds({...bounds,y:top,height});
   });
   ipcMain.handle('connect', async (event, {address,password,code,nickname,follow,language,aiChat,kogCode = ''} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
