@@ -105,7 +105,7 @@ export function createNativeTimes(send,signal,timeout=2600) {
       if(/^[- ]+Last Times[- ]+$/u.test(line)){pending.rows=[];return;}
       if(!pending.rows)return;
       if(/^-{10,}$/u.test(line)){finish(pending.rows);return;}
-      if(pending.rows.length<5&&line.length<=124&&!/[\p{Cc}\p{Cf}]/u.test(line)&&/\b\d+:\d{2}(?::\d{2})?\.\d{2}\b/u.test(line))
+      if(pending.rows.length<5&&line.length<=124&&!/[\p{Cc}\p{Cf}]/u.test(line)&&/(?:^|\s)\d+(?::\d{2}){0,2}\.\d{2}(?:$|, don't know)/u.test(line))
         pending.rows.push(line);
     },
   };
