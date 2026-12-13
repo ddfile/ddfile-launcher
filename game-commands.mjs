@@ -1,5 +1,5 @@
 // Shared with the desktop launcher. Describes only commands available in this release.
-import {commandAlias,commandNameLanguage,localizedCommandName,commandWord,localCommandArguments,commandUsage,commandSamples,localizeCommandReferences} from './game-command-locales.mjs';
+import {commandAlias,commandNameLanguage,commandWord,localCommandArguments,commandUsage} from './game-command-locales.mjs';
 export {localizedCommandName,commandUsage} from './game-command-locales.mjs';
 const row = (name, group, usage, en, ru, de, zh) => ({name,group,usage,text:{en,ru,de,zh}});
 export const GAME_COMMANDS = [
@@ -68,24 +68,24 @@ export function readGameCommand(question) {
 export function commandDirectory(group='', lang='en', surface='game') {
   group=commandWord('group',group)||group;
   if (group && !['stats','maps','skins','community','tools','chat'].includes(group)) return commandText(lang,
-    'Groups: stats, maps, skins, community, tools, chat. /help command','Разделы: статистика, карты, скины, сообщество, инструменты, общение. /помощь команда',
-    'Gruppen: statistik, karten, skins, gemeinschaft, werkzeuge, chat. /hilfe Befehl','分类：统计、地图、皮肤、社区、工具、聊天。/帮助 指令');
+    'Groups: stats, maps, skins, community, tools, chat. /help command','Разделы: stats, maps, skins, community, tools, chat. /help команда',
+    'Gruppen: stats, maps, skins, community, tools, chat. /help Befehl','分类：stats、maps、skins、community、tools、chat。/help 指令');
   const labels={ru:['Статистика','Карты','Скины','Сообщество','Инструменты','Общение'],de:['Statistik','Karten','Skins','Gemeinschaft','Werkzeuge','Chat'],zh:['统计','地图','皮肤','社区','工具','聊天']};
   const groups=['stats','maps','skins','community','tools','chat'];
   return ['stats','maps','skins','community','tools','chat'].filter(g=>!group||g===group).map(g=>
-    (labels[lang]?.[groups.indexOf(g)]||g)+': '+GAME_COMMANDS.filter(r=>r.group===g&&!r.hidden&&commandSurfaces(r.name).includes(surface)).map(r=>'/'+localizedCommandName(r.name,lang)).join(' · ')).filter(line=>!line.endsWith(': ')).join('\n')+
-    '\n/'+localizedCommandName('help',lang)+' '+commandText(lang,'command','команда','Befehl','指令');
+    (labels[lang]?.[groups.indexOf(g)]||g)+': '+GAME_COMMANDS.filter(r=>r.group===g&&!r.hidden&&commandSurfaces(r.name).includes(surface)).map(r=>'/'+r.name).join(' · ')).filter(line=>!line.endsWith(': ')).join('\n')+
+    '\n/help '+commandText(lang,'command','команда','Befehl','指令');
 }
 export function commandHelp(name='',lang='en') {
   name=name.trim().replace(/^\//u,'').toLowerCase();
   name=commandAlias(name)?.name||name;
-  if (!name) return localizeCommandReferences(commandText(lang,
-    'Use /cmdlist for commands, /help command for examples. Public: AI Tee: /command; private: /w "AI Tee" /command.',
-    'Список: /cmdlist. Примеры: /help команда. Общий чат: AI Tee: /команда; лично: /w "AI Tee" /команда.',
-    'Liste: /cmdlist. Beispiele: /help Befehl. Öffentlich: AI Tee: /Befehl; privat: /w "AI Tee" /Befehl.',
-    '目录：/cmdlist。示例：/help 指令。公聊：AI Tee: /指令；私聊：/w "AI Tee" /指令。'),lang);
+  if (!name) return commandText(lang,
+    'Use /cmdlist for commands, /help command for examples. Public: AI Tee: /rank Anima. Private: /w "AI Tee" /rank Anima.',
+    'Список: /cmdlist. Примеры: /help команда. Общий чат: AI Tee: /rank Anima. Лично: /w "AI Tee" /rank Anima.',
+    'Liste: /cmdlist. Beispiele: /help Befehl. Öffentlich: AI Tee: /rank Anima. Privat: /w "AI Tee" /rank Anima.',
+    '目录：/cmdlist。示例：/help 指令。公聊：AI Tee: /rank Anima；私聊：/w "AI Tee" /rank Anima。');
   const spec=GAME_COMMANDS.find(r=>r.name===name);
-  if (!spec) return localizeCommandReferences(commandText(lang,'Unknown command. /cmdlist','Неизвестная команда. /cmdlist','Unbekannter Befehl. /cmdlist','未知指令。/cmdlist'),lang);
+  if (!spec) return commandText(lang,'Unknown command. /cmdlist','Неизвестная команда. /cmdlist','Unbekannter Befehl. /cmdlist','未知指令。/cmdlist');
   const sample={
     rank:'/rank anima · /rank Player Anima',teamrank:'/teamrank anima · /teamrank Player Anima',
     points:'/points · /points Solo · /points Player solo',rankpoints:'/rankpoints · /rankpoints Solo Player · /rankpoints Player solo',teampoints:'/teampoints · /teampoints Player brutal',top:'/top · /top anima · /top5 anima · /top Anima team',teamtop:'/teamtop · /teamtop anima · /teamtop5 anima',
@@ -114,9 +114,9 @@ export function commandHelp(name='',lang='en') {
     '默认查询自己和当前地图。玩家与地图顺序可互换，名称无歧义时无需引号。也可使用 player=名字 map=Anima。'):'';
   if(name==='cp')target=commandText(lang,
     'Default: your saved run on the current map, not live splits. Two names compare A/B; use vs for names with spaces. cp=2-8 limits the range. map=Anima resolves ambiguity.',
-    'По умолчанию: сохранённый забег на текущей карте, не текущая попытка. Два ника — сравнение A/B; «против» разделяет ники с пробелами. кп=2-8 — диапазон. карта=Anima убирает неоднозначность.',
-    'Standard: gespeicherter Lauf auf der aktuellen Karte, keine Live-Zeiten. Zwei Namen vergleichen A/B; gegen trennt Namen mit Leerzeichen. cp=2-8 begrenzt den Bereich. karte=Anima bei Mehrdeutigkeit.',
-    '默认查询当前地图上自己的已保存跑图分段，而非当前未完成的尝试。两个昵称比较 A/B；有空格时可用 对比 分隔。分段=2-8 限定区间，地图=Anima 指定地图。');
+    'По умолчанию: сохранённый забег на текущей карте, не текущая попытка. Два ника — сравнение A/B; vs разделяет ники с пробелами. cp=2-8 — диапазон. map=Anima убирает неоднозначность.',
+    'Standard: gespeicherter Lauf auf der aktuellen Karte, keine Live-Zeiten. Zwei Namen vergleichen A/B; vs trennt Namen mit Leerzeichen. cp=2-8 begrenzt den Bereich. map=Anima bei Mehrdeutigkeit.',
+    '默认查询当前地图上自己的已保存跑图分段，而非当前未完成的尝试。两个昵称比较 A/B；有空格时用 vs 分隔。cp=2-8 限定区间，map=Anima 指定地图。');
   if(name==='watch')target=commandText(lang,
     'ddnet selects the official viewer; ddfile selects DDFile. KoG/DDROCK select the map project. Default: current map. Rank + Team Rank on the same recording share one link per site.',
     'ddnet — официальный просмотр, ddfile — просмотр на DDFile. KoG/DDROCK — проект карты. По умолчанию текущая карта. Общая запись Rank + Team Rank имеет одну ссылку на сайт.',
@@ -162,22 +162,17 @@ export function commandHelp(name='',lang='en') {
     'Объединяй автора, категорию, звёзды, минимум/максимум и фильтры оружия. /next — продолжение; /skip — исключить вариант подбора. Непройденные/вместе/реванш используют сохранённые финиши DDNet.',
     'Autor, Kategorie, Sterne, mindestens/höchstens und erfasste Waffen kombinieren. /next blättert; /skip überspringt eine Auswahl. Offen/gemeinsam/revanche nutzen gespeicherte DDNet-Abschlüsse.',
     '可组合作者、类别、星级、最低/最高及已索引的武器条件。/next 翻页；/skip 排除推荐。未通关/一起/复赛使用已保存 DDNet 通关记录。');
-  if(lang!=='en')target=target
-    .replace(/player=Ник map=Anima/gu,'игрок=Ник карта=Anima')
-    .replace(/player=Name map=Anima/gu,'spieler=Name karte=Anima')
-    .replace(/player=名字 map=Anima/gu,'玩家=名字 地图=Anima');
   if(name==='top'||name==='teamtop')target=commandText(lang,'Game: current map by default. Discord/website: add a map name. /top5 is an alias of /top; /teamtop5 is an alias of /teamtop.','В игре — текущая карта по умолчанию. В Discord и на сайте укажи карту. /top5 = /top; /teamtop5 = /teamtop.','Im Spiel gilt ohne Angabe die aktuelle Karte. In Discord und auf der Webseite ist ein Kartenname erforderlich. /top5 = /top; /teamtop5 = /teamtop.','游戏内默认查询当前地图；Discord 和网站中需指定地图。/top5 = /top；/teamtop5 = /teamtop。');
   if(['points','rankpoints','teampoints'].includes(name))target=commandText(lang,'Without a nickname: you. Category and nickname may be in either order. Omit category for global points.','Без ника — ты. Категорию и ник можно указать в любом порядке. Без категории — общие очки.','Ohne Namen: du. Kategorie und Name können in beliebiger Reihenfolge stehen. Ohne Kategorie: globale Punkte.','未指定昵称时查询自己。类别和昵称可按任意顺序输入，省略类别则查询总积分。');
-  const result=localizeCommandReferences([commandUsage(spec,lang),spec.text[lang]||spec.text.en,commandSamples(name,lang,sample),target].filter(Boolean).join('\n'),lang);
-  return result+(lang==='en'?'':'\n'+commandText(lang,'','Английская команда: /','Englischer Befehl: /','英文指令：/')+name);
+  return [commandUsage(spec),spec.text[lang]||spec.text.en,sample,target].filter(Boolean).join('\n');
 }
 export function commandError(command,lang='en') {
-  return localizeCommandReferences(command?.error==='unknown'?commandText(lang,
+  return command?.error==='unknown'?commandText(lang,
     'Unknown command /'+command.name+'. Use /cmdlist or /help command.',
     'Неизвестная команда /'+command.name+'. Список: /cmdlist; справка: /help команда.',
     'Unbekannter Befehl /'+command.name+'. /cmdlist oder /help Befehl.',
     '未知指令 /'+command.name+'。请用 /cmdlist 或 /help 指令。'):
-    commandText(lang,'Invalid command. /help','Ошибка в команде. /help','Ungültiger Befehl. /help','指令格式错误。/help'),lang);
+    commandText(lang,'Invalid command. /help','Ошибка в команде. /help','Ungültiger Befehl. /help','指令格式错误。/help');
 }
 
 // Connection-local identity is the slot AND exact nickname, never a global language.

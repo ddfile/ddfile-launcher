@@ -189,13 +189,17 @@ async function setupFixture(state) {
         assert.equal(input.ownerNickname, nickname);
         assert.equal(input.aiChat,true);
         state.claims += 1;
-        return reply(200, { nicks: [nickname], memberNicks: [nickname], session: 'local-smoke-session',aiChat:true,renewAfter:120 });
+        return reply(200, { nicks: [nickname,...(input.guests||[])], memberNicks: [nickname], guests: input.guests||[], session: 'local-smoke-session',aiChat:true,renewAfter:120 });
       }
       if (input.action === 'release') {
         state.releases += 1;
         return reply(200, {});
       }
       if (input.action === 'renew') return reply(200, {});
+      if (input.action === 'update-guests') {
+        assert.deepEqual(input.guests,['Smoke Guest']);
+        return reply(200,{nicks:[nickname,...input.guests],memberNicks:[nickname],guests:input.guests,session:'local-smoke-session',aiChat:true});
+      }
       if (input.action === 'roster') return reply(200, { nicks: [nickname], memberNicks: [nickname], session: 'local-smoke-session' });
       if (input.action === 'health') {
         state.health += 1;
@@ -291,7 +295,7 @@ async function prepareTransportCopy(endpoint, address) {
       return false;
     };
     try {
-      if (!await fit()) return { initialHeight: window.innerHeight, content: main.offsetHeight };
+      if (!await fit()) return { initialHeight: window.innerHeight, content: main.offsetHeight, available: screen.availHeight, scale: devicePixelRatio };
       const compactHeight = window.innerHeight;
       diagnostic.hidden = false;
       for (const [following, expanded] of [[false, false], [true, true], [false, true]]) {
@@ -365,6 +369,7 @@ async function prepareTransportCopy(endpoint, address) {
         : command.action === 'account-state' ? '(async()=>{for(let i=0;i<100;i++){const a=await window.tee.account();if(a.account)return a;await new Promise(r=>setTimeout(r,100));}return window.tee.account();})()'
         : command.action === 'health' ? ${JSON.stringify(healthScript)}
           : command.action === 'footer' ? ${JSON.stringify(footerScript)}
+        : command.action === 'guest-settings' ? '(async()=>{await window.tee.setGreetings(false);if(!await window.tee.setGuests(["Smoke Guest"]))return null;return window.tee.gameSettings();})()'
             : command.action === 'summary' ? ${JSON.stringify(summaryScript)}
             : command.action === 'live-start' ? 'document.getElementById("tab-live").click();document.getElementById("live-toggle").click()'
             : command.action === 'live-publish' ? 'document.getElementById("live-title").value="Fixture test stream";document.getElementById("live-test").checked=true;document.getElementById("live-toggle").click()'
@@ -372,7 +377,7 @@ async function prepareTransportCopy(endpoint, address) {
             : command.action === 'live-state' ? '(async()=>{for(let i=0;i<60;i++){const current=await window.tee.liveState();if(["ready","error"].includes(current.phase))return current;await new Promise(r=>setTimeout(r,120));}return window.tee.liveState();})()'
             : command.action === 'ai-tab' ? 'document.getElementById("tab-ai").click()' : 'document.getElementById("disconnect").click()';
       void window.webContents.executeJavaScript(source).then(result => {
-        if (['health', 'footer', 'summary','account-login','account-state','live-state'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
+        if (['health', 'footer', 'summary','account-login','account-state','live-state','guest-settings'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
       }).catch(error => console.error(error.message));
     }, 100);
     app.once('before-quit', () => clearInterval(drive));
@@ -478,6 +483,15 @@ try {
     });
     console.log('Packaged launcher footer fits all four locales.');
   }
+  await issue('guest-settings', ++commandNumber);
+  await until('guest changes during a running session',async()=>{
+    const state=await readFile(healthOutput,'utf8').then(JSON.parse).catch(()=>null);
+    if(state?.number!==commandNumber)return false;
+    assert.deepEqual(state.result,{greetOnJoin:false,guests:['Smoke Guest']});
+    return botPresent();
+  });
+  assert.equal(state.claims,1);
+  assert.equal(state.releases,0);
   await issue('live-start', ++commandNumber);
   await until('packaged LIVE helper mirrors a demo', async () => {
     const copied = await readFile(join(liveOutbox, 'live.demo')).catch(() => null);
@@ -539,7 +553,7 @@ try {
   await localCommand('/67', /67$/u,true);
   await localCommand('/help', /Use \/cmdlist/u);
   await localCommand('/команды', /Статистика|Инструменты/u);
-  await localCommand('/помощь', /Список: \/команды/u);
+  await localCommand('/помощь', /Список: \/cmdlist/u);
   await localCommand('/язык русский', /Язык команд: RU/u);
   await localCommand('/help stats', /DDNet player overview/u, false, colorTarget);
   await localCommand('/помощь статистика', /Обзор игрока DDNet/u, false, colorTarget);
@@ -548,7 +562,7 @@ try {
   await localCommand('/help stats', /Обзор игрока DDNet/u);
   await localCommand('/语言 自动', /指令语言：自动/u, false, colorTarget);
   await localCommand('/help stats', /DDNet player overview/u, false, colorTarget);
-  await localCommand('/команды статистика', /Статистика:.*\/ранг/u);
+  await localCommand('/команды статистика', /Статистика:.*\/rank/u);
   await localCommand('/help playtime', /Плейтайм/u);
   await localCommand('/ещё', /Явно:/u);
   await localCommand('/noSuchCommand', /Неизвестная команда/u, true);

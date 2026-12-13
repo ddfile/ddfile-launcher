@@ -1,13 +1,16 @@
 const {contextBridge,ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('tee',{
-  connect:(address,password,code,nickname,guests,follow,language,aiChat,kogCode)=>ipcRenderer.invoke('connect',{address,password,code,nickname,guests,follow,language,aiChat,kogCode}),
+  connect:(address,password,code,nickname,follow,language,aiChat,kogCode)=>ipcRenderer.invoke('connect',{address,password,code,nickname,follow,language,aiChat,kogCode}),
+  gameSettings:()=>ipcRenderer.invoke('game-settings'),
+  setGreetings:enabled=>ipcRenderer.invoke('game-greetings',enabled),
+  setGuests:list=>ipcRenderer.invoke('game-guests',list),
   account:()=>ipcRenderer.invoke('account-state'),
   signIn:language=>ipcRenderer.invoke('account-sign-in',language),
   signOut:()=>ipcRenderer.invoke('account-sign-out'),
   refreshAccount:()=>ipcRenderer.invoke('account-refresh'),
   onAccount:callback=>ipcRenderer.on('account',(_event,value)=>callback(value)),
   chooseDdnetLog:()=>ipcRenderer.invoke('choose-ddnet-log'),
-  fitContent:height=>ipcRenderer.invoke('fit-content',height),
+  fitContent:(height,viewport)=>ipcRenderer.invoke('fit-content',height,viewport),
   setLanguage:language=>ipcRenderer.invoke('launcher-language',language),
   liveState:()=>ipcRenderer.invoke('live-state'),
   broadcastState:()=>ipcRenderer.invoke('live-broadcast-state'),

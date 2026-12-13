@@ -24,6 +24,26 @@ let window, session, lastDiagnostic, following, selectedLog;
 let closing = false;
 let launcherLanguage = 'en';
 let accountClient,requestedAiChat=true;
+let gameSettings={greetOnJoin:true,guestLists:{}};
+let manualGuests=[];
+const settingsPath=()=>join(app.getPath('userData'),'game-settings.json');
+const validGuest=name=>typeof name==='string'&&name.trim()===name&&name.length>0&&name.length<=32&&!/[\p{Cc}\p{Cf}]/u.test(name);
+function loadGameSettings() {
+  try {
+    const data=JSON.parse(readFileSync(settingsPath(),'utf8'));
+    if(typeof data?.greetOnJoin==='boolean')gameSettings.greetOnJoin=data.greetOnJoin;
+    for(const [id,guests] of Object.entries(data?.guestLists||{})) {
+      if(/^\d{8,32}$/u.test(id)&&Array.isArray(guests))gameSettings.guestLists[id]=[...new Set(guests.filter(validGuest))].slice(0,8);
+    }
+  } catch {}
+}
+function saveGameSettings(next) {
+  writeFileSync(settingsPath()+'.tmp',JSON.stringify(next));
+  renameSync(settingsPath()+'.tmp',settingsPath());
+  gameSettings=next;
+}
+const currentAccountId=()=>accountClient.snapshot().account?.id||'';
+const savedGuests=id=>id?gameSettings.guestLists[id]||[]:manualGuests;
 const here = name => fileURLToPath(new URL(name, import.meta.url));
 const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
 if (!app.commandLine.hasSwitch('user-data-dir')) {
@@ -166,7 +186,8 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
   const target = parseGameAddress(address);
   if (!target) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
   const { host, port } = target;
-  const active = { abort: new AbortController(), playerTimers: new Map(), conversations: new Map(), greetedRudra: false };
+  const active = { abort: new AbortController(), playerTimers: new Map(), conversations: new Map(), greetedRudra: false,
+    guests, accessNotices:new Map() };
   const greetingFile = join(app.getPath('userData'), 'game-greetings.json');
   const greeted = new Map();
   try {
@@ -226,8 +247,11 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
       signal,
     });
     const request = payload => active.leaseRequest(payload, AbortSignal.any([active.abort.signal, AbortSignal.timeout(12000)]));
-    const refreshRoster = async action => {
-      const response = await request(action === 'claim' ? { action, guests, ownerNickname,aiChat:requestedAiChat } : { action });
+    const requestRoster = async (action, nextGuests) => {
+      if(session!==active||active.stopping)throw Error('lease_lost');
+      const payload=action==='claim' ? {action,guests:active.guests,ownerNickname,aiChat:requestedAiChat,guestControl:true}
+        : action==='update-guests' ? {action,guests:nextGuests} : {action};
+      const response = await request(payload);
       if (response.status === 401 || response.status === 403) throw new Error('access_denied');
       if (response.status === 409) throw new Error(action === 'claim' ? 'server_occupied' : 'lease_lost');
       const data = await response.json();
@@ -235,10 +259,22 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
       active.memberNicks = new Set(Array.isArray(data.memberNicks) ? data.memberNicks : []);
       active.aiChat=typeof data.aiChat==='boolean'?data.aiChat:true;
       active.renewAfter=Number.isInteger(data.renewAfter)&&data.renewAfter>=60&&data.renewAfter<=180?data.renewAfter*1000:120000;
+      if(action==='update-guests'&&!Array.isArray(data.guests))throw Error('roster_unavailable');
       credential = data.session;
-      return new Set(data.nicks);
+      active.nicks = new Set(data.nicks);
+      if(Array.isArray(data.guests))active.guests=data.guests;
     };
-    active.nicks = await refreshRoster('claim');
+    let rosterQueue=Promise.resolve();
+    const refreshRoster = (action, nextGuests) => {
+      const pending=rosterQueue.then(()=>requestRoster(action,nextGuests));
+      rosterQueue=pending.catch(()=>{});
+      return pending;
+    };
+    await refreshRoster('claim');
+    active.changeGuests=async guests=>{
+      await refreshRoster('update-guests',guests);
+      return active.guests;
+    };
     if (session !== active || active.stopping) {
       await active.leaseRequest({action:'release'}, AbortSignal.timeout(2500)).catch(() => {});
       return;
@@ -282,7 +318,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
     };
     active.leaseTimer = setTimeout(renewLease, active.renewAfter);
     active.rosterTimer = setInterval(async () => {
-      try { active.nicks = await refreshRoster('roster'); }
+      try { await refreshRoster('roster'); }
       catch (error) {
         if (session === active && ['access_denied','lease_lost'].includes(error.message)) {
           void stop('DDFile access expired or server session ended', 'error', error.message === 'lease_lost' ? 'roster_lease_lost' : 'roster_access_denied');
@@ -382,7 +418,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local) return;
       if (client_id < 0) {
-        if (active.kog) return;
+        if (active.kog || !gameSettings.greetOnJoin) return;
         const joiningName = gameJoinName(event);
         const pendingName = active.greetingName;
         if (active.greetingTimer && (joiningName || (pendingName && ownerLeftInChat({
@@ -397,7 +433,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         active.greetingName = joining;
         active.greetingTimer = setTimeout(() => {
           active.greetingTimer = undefined;
-          if (session !== active || active.stopping || !active.online || active.pending ||
+          if (!gameSettings.greetOnJoin || session !== active || active.stopping || !active.online || active.pending ||
             Date.now() - (active.lastReply || 0) < 4500 ||
             (active.ownerState && active.ownerState() !== 'present') || !active.memberNicks.has(joining)) return;
           const snapshot = client.SnapshotUnpacker;
@@ -452,18 +488,32 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
       const nickname = name.replace(/^\/+/, '') || 'Player';
       const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
       const formatReply = (text, page) => gameChatLines(nickname, text, replyBudget, page);
-      const say = text => {
-        if (!whisper) {
-          client.game.Say(text);
-          return;
-        }
+      const whisperToSender = text => {
         const snapshot = client.SnapshotUnpacker;
         const matches = snapshot.AllObjPlayerInfo.filter(player =>
           snapshot.getObjClientInfo(player.client_id)?.name === name);
         if (matches.length !== 1 || matches[0].client_id !== client_id) return;
         const prefix = nickname + ': ';
         const line = gameWhisperLine(name, text.startsWith(prefix) ? text.slice(prefix.length) : text);
-        if (line) client.game.Say(line);
+        if (!line) return false;
+        client.game.Say(line);
+        return true;
+      };
+      const say = text => whisper ? whisperToSender(text) : client.game.Say(text);
+      const noticeLang=commandLanguages.get(client_id,name,
+        /\p{Script=Cyrillic}/u.test(question)?'ru':/\p{Script=Han}/u.test(question)?'zh':launcherLanguage,command);
+      const accessNotice = reason => {
+        const key=JSON.stringify([name,reason]);
+        const time=Date.now();
+        if((active.accessNotices.get(key)||0)>time||(!active.accessNotices.has(key)&&active.accessNotices.size>=512))return;
+        const messages={
+          disabled:['AI chat is off. Commands: /cmdlist.','ИИ-чат выключен. Команды — /cmdlist.','KI-Chat ist aus. Befehle: /cmdlist.','AI 聊天已关闭。指令：/cmdlist。'],
+          member:['AI chat: DDFile Discord members (quota). Commands for everyone: /cmdlist.','ИИ-чат для участников Discord DDFile (общий лимит). Команды для всех — /cmdlist.','KI-Chat: DDFile-Discord-Mitglieder (Limit). Befehle für alle: /cmdlist.','受额度限制，AI 聊天面向 DDFile Discord 成员。指令向所有人开放：/cmdlist。'],
+          ownerLimit:['Daily AI limit reached. Commands: /cmdlist.','Лимит ИИ-чата на сегодня исчерпан. Команды — /cmdlist.','KI-Tageslimit erreicht. Befehle: /cmdlist.','今日 AI 额度已用尽。指令：/cmdlist。'],
+          actorLimit:['AI chat is busy. Try again in a minute.','Подожди минуту перед следующим вопросом к ИИ.','Versuche es in einer Minute erneut.','请一分钟后再次发送 AI 聊天消息。'],
+        };
+        if(whisperToSender(commandText(noticeLang,...messages[reason])))
+          active.accessNotices.set(key,reason==='actorLimit'?time+60000:Infinity);
       };
       const sendSecond = second => {
         if (second) {
@@ -544,8 +594,15 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         say(formatReply(stopwatch(client_id, name, {...stopwatchCommand,...(command?.name==='stopwatch'?{lang:commandLanguage}:{})}))[0]);
         return;
       }
+      const accessQuestion = /^(?:(?:access|доступ)[.!?]*|why.*(?:answer|respond|ignor).*|почему.*(?:отвеч|игнор).*)$/iu.test(question);
+      if(accessQuestion){accessNotice(active.aiChat?'member':'disabled');return;}
+      const exactCommand=Boolean(command&&!command.error);
+      if(!active.nicks.has(name)&&!exactCommand&&!watchChoice&&!toolContinuation&&!continuesReply&&!confirmsTranslation&&!readTranslationReply(question)){
+        accessNotice(active.aiChat?'member':'disabled');
+        return;
+      }
       if (!ready) {
-        if (!queued && !active.queuedChatTimer && active.nicks.has(name)) {
+        if (!queued && !active.queuedChatTimer && (exactCommand||active.nicks.has(name))) {
           const expires = Date.now() + 20000;
           const retry = () => {
             active.queuedChatTimer = undefined;
@@ -556,7 +613,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
             }
             const snapshot = client.SnapshotUnpacker;
             if (!snapshot.AllObjPlayerInfo.some(player => player.client_id === client_id && !player.local) ||
-                snapshot.getObjClientInfo(client_id)?.name !== name || !active.nicks.has(name)) return;
+                snapshot.getObjClientInfo(client_id)?.name !== name || (!exactCommand&&!active.nicks.has(name))) return;
             void handleChat(event, true);
           };
           active.queuedChatTimer = setTimeout(retry, 300);
@@ -564,14 +621,6 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         return;
       }
 
-      const accessQuestion = /^(?:access|доступ|why.*(?:answer|respond|ignor)|почему.*(?:отвеч|игнор))/iu.test(question);
-      if (accessQuestion) {
-        active.lastReply = Date.now();
-        say(nickname + (/\p{Script=Cyrillic}/u.test(question) ?
-          ': Запросы тратят лимит. Вступи в Discord DDFile и укажи игровой ник: ddfile.tw' :
-          ': Questions use quota. Join DDFile Discord and match your in-game nickname. See ddfile.tw.'));
-        return;
-      }
       const dndCommand = /^\/?dnd(?:\s+(on|off|status|summary))?(?:\s+(\d{1,3})m)?$/i.exec(question);
       if (dndCommand) {
         active.lastReply = Date.now();
@@ -591,7 +640,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
       const availableThreads = replyTranslation ? [...translationThreads.values()].filter(item =>
         item.whisper === whisper && item.to === name && item.targetId === client_id &&
         item.until > Date.now() && (!replyTranslation.recipient || replyTranslation.recipient === item.from)) : [];
-      const authorized = active.nicks.has(name)||Boolean(command&&!command.error);
+      const authorized = active.nicks.has(name)||exactCommand||watchChoice||toolContinuation||continuesReply;
       if (!authorized && !availableThreads.length &&
         !(confirmsTranslation && translationDrafts.get(client_id)?.sender === name)) return;
       const reportCommand = authorized ? readGameReport(question) : null;
@@ -791,7 +840,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         const history = [...context.history, {role:'user',content:question}, {role:'assistant',content:reply.slice(0,500)}].slice(-4);
         active.conversations.set(conversationKey, { name, history, dialogue, at: Date.now() });
       };
-      if (!active.greetedRudra && name === 'Rudra' && guests.includes(name) && /^(?:привет|здравствуй|hi|hello|hey)[.!?]*$/iu.test(question)) {
+      if (!active.greetedRudra && name === 'Rudra' && active.guests.includes(name) && /^(?:привет|здравствуй|hi|hello|hey)[.!?]*$/iu.test(question)) {
         const reply = 'Привет! Можем поговорить о влиянии творчества Гейне на русскую поэзию?';
         active.greetedRudra = true;
         active.lastReply = now;
@@ -859,16 +908,14 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         phase = 'response_json';
         const data = await response.json();
         phase = 'answer_delivery';
-        if (response.status === 403 && data.error === 'ddfile_nickname_required') return;
+        if (response.status === 403 && data.error === 'ddfile_nickname_required') {accessNotice('member');return;}
         if (!response.ok) {
           if (response.status === 409) {
             const code = typeof data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(data.error) ? data.error : 'http_error';
             saveFailure('http_response', response, code);
           }
-          if (typeof data.reply==='string' && ['game_ai_disabled','ask_game_owner_limit','ask_game_actor_limit'].includes(data.error)) {
-            say(nickname+': '+data.reply);
-            return;
-          }
+          const reason={game_ai_disabled:'disabled',ask_game_owner_limit:'ownerLimit',ask_game_actor_limit:'actorLimit'}[data.error];
+          if (reason) {accessNotice(reason);return;}
           if (translation) {
             if (response.status === 429) translationNotice('Translation limit reached.', 'Лимит переводов исчерпан.');
             else translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
@@ -990,9 +1037,12 @@ const trusted = event => event.sender === window?.webContents && event.senderFra
 let resizeLock;
 let checkingConnection = false;
 app.whenReady().then(async () => {
+  loadGameSettings();
+  const workHeight=screen.getPrimaryDisplay().workArea.height;
+  const zoomFactor=Math.min(1,Math.max(0.72,(workHeight-40)/660));
   window = new BrowserWindow({
-    width:460,height:Math.min(535,screen.getPrimaryDisplay().workArea.height),resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'DDFile Launcher',icon:here('ai-tee.ico'),
-    webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
+    width:460,height:Math.min(535,workHeight),resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'DDFile Launcher',icon:here('ai-tee.ico'),
+    webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,zoomFactor},
   });
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
@@ -1077,17 +1127,43 @@ app.whenReady().then(async () => {
     if (page === 'watch') return shell.openExternal('https://ddfile.tw/live');
     if (page === 'guide') return shell.openExternal('https://ddfile.tw/how-it-works#stream-members');
   });
+  ipcMain.handle('game-settings',event=>trusted(event)?{greetOnJoin:gameSettings.greetOnJoin,guests:savedGuests(currentAccountId())}:null);
+  ipcMain.handle('game-greetings', (event, enabled) => {
+    if(!trusted(event)||typeof enabled!=='boolean')return false;
+    saveGameSettings({...gameSettings,greetOnJoin:enabled});
+    if(!enabled&&session?.greetingTimer){clearTimeout(session.greetingTimer);session.greetingTimer=undefined;}
+    return true;
+  });
+  let applyingGuests=false;
+  ipcMain.handle('game-guests',async(event,list)=>{
+    if(!trusted(event)||closing||applyingGuests||!Array.isArray(list)||list.length>8||!list.every(validGuest))return null;
+    const id=currentAccountId(),active=session,mode=following;
+    if(active&&(!active.online||active.stopping||!active.changeGuests))return null;
+    applyingGuests=true;
+    try {
+      const guests=active?await active.changeGuests([...new Set(list)]):[...new Set(list)];
+      if(currentAccountId()!==id)return null;
+      if(id)saveGameSettings({...gameSettings,guestLists:{...gameSettings.guestLists,[id]:guests}});
+      else manualGuests=guests;
+      if(mode&&following===mode)mode.guests=guests;
+      return guests;
+    } finally {applyingGuests=false;}
+  });
   ipcMain.handle('account-state',event=>trusted(event)?accountClient.snapshot():null);
   ipcMain.handle('account-sign-in',async(event,language)=>{if(!trusted(event)||session||following||(livePublisher.busy()&&livePublisher.snapshot().phase!=='pending'))return;await accountClient.signIn(language);});
   ipcMain.handle('account-refresh',async event=>{if(trusted(event))await accountClient.refresh();});
   ipcMain.handle('account-sign-out',async event=>{if(!trusted(event))return;endFollowing();await Promise.all([stop(),livePublisher.shutdown()]);await liveMirror.stop();await accountClient.signOut();});
   void accountClient.refresh().catch(()=>{});
-  ipcMain.handle('fit-content', (event, contentHeight) => {
+  ipcMain.handle('fit-content', (event, contentHeight, viewportHeight) => {
     if (!trusted(event) || closing || !Number.isInteger(contentHeight) || contentHeight < 100 || contentHeight > 1600) return;
     const bounds = window.getBounds();
     const { y, height: available } = screen.getDisplayMatching(bounds).workArea;
-    const titleBar = Math.max(0, bounds.height - window.getContentBounds().height);
-    const height = Math.min(available, contentHeight + titleBar + 2);
+    const nativeHeight=window.getContentBounds().height;
+    const scale=window.webContents.getZoomFactor();
+    const measured=Number.isInteger(viewportHeight)?Math.round(viewportHeight*scale):nativeHeight;
+    const viewport=Math.abs(measured-nativeHeight)<=16?measured:nativeHeight;
+    const titleBar = Math.max(0, bounds.height - viewport);
+    const height = Math.min(available, Math.ceil(contentHeight*scale) + titleBar + 2);
     const top = Math.max(y, Math.min(bounds.y, y + available - height));
     if (bounds.height !== height || bounds.y !== top) {
       clearTimeout(resizeLock);
@@ -1099,12 +1175,11 @@ app.whenReady().then(async () => {
       }, 100);
     }
   });
-  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow,language,aiChat,kogCode = ''} = {}) => {
+  ipcMain.handle('connect', async (event, {address,password,code,nickname,follow,language,aiChat,kogCode = ''} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
         typeof password === 'string' && password.length <= 128 &&
         typeof code === 'string' && (!code||/^[\w.-]{1,700}$/.test(code)) &&
-        typeof nickname === 'string' && nickname.length <= 32 &&
-        Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32)) {
+        typeof nickname === 'string' && nickname.length <= 32) {
       if (session || following || closing) return;
       launcherLanguage = /^(en|ru|de|zh)$/.test(language || '') ? language : 'en';
       kogCode = normalizeKogCode(kogCode);
@@ -1116,6 +1191,7 @@ app.whenReady().then(async () => {
       try{if(accountClient.snapshot().account)code=await accountClient.credential();}
       catch{show('error',commandText(launcherLanguage,'Sign in to a verified DDFile account.','Войди в верифицированный аккаунт DDFile.','Melde dich bei einem verifizierten DDFile-Konto an.','请登录已验证的 DDFile 账号。'));return;}
       if(!code)return;
+      const guests=savedGuests(currentAccountId());
       if (follow === true && !selectedLog && hasDdnetLog(defaultDdnetLog())) selectedLog = defaultDdnetLog();
       if (follow === true && (!selectedLog || !nickname)) {
         show('error', 'Select the DDNet log and enter your in-game name.');

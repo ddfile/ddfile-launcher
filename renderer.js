@@ -7,7 +7,16 @@ const password = document.querySelector('#password');
 const kogCode = document.querySelector('#kog-code');
 const connect = document.querySelector('#connect');
 const disconnect = document.querySelector('#disconnect');
-const guests = document.querySelector('#guests');
+const guestDialog=document.querySelector('#guest-dialog');
+const guestButton=document.querySelector('#edit-guests');
+const guestName=document.querySelector('#guest-name');
+const guestList=document.querySelector('#guest-list');
+const guestAdd=document.querySelector('#guest-add');
+const guestApply=document.querySelector('#guest-apply');
+const guestClose=document.querySelector('#guest-close');
+const guestStatus=document.querySelector('#guest-status');
+const greetOnJoin=document.querySelector('#greet-on-join');
+let savedGuestList=[],guestDraft=[],guestBusy=false,guestError='',settingsReady=false;
 const nickname = document.querySelector('#nickname');
 const code = document.querySelector('#code');
 const status = document.querySelector('#status');
@@ -105,6 +114,74 @@ const accountLabels = {
   de: { cancel:'Anmeldung abbrechen', options:'Verbindungseinstellungen', kog:'KoG-Anmeldecode', kogPlaceholder:'Code oder /login …', kogHint:'Füge den Code von kog.tw ein, auch mit /login.' },
   zh: { cancel:'取消登录', options:'连接设置', kog:'KoG 登录码', kogPlaceholder:'登录码或 /login …', kogHint:'粘贴 kog.tw 的登录码，可以包含 /login。' },
 };
+const guestLabels={
+  en:{title:'AI chat guests',note:'Exact in-game names. Saved on this PC for your DDFile account.',manual:'Exact in-game names for this launcher session.',name:'In-game nickname',add:'Add',remove:'Remove',close:'Cancel',apply:'Apply',failed:'Could not update guests. Try again.',invalid:'Enter a valid nickname.',greeting:'Greet players when they join'},
+  ru:{title:'Гости ИИ-чата',note:'Точные игровые ники. Список сохранится на этом ПК для твоего аккаунта DDFile.',manual:'Точные игровые ники на время работы лаунчера.',name:'Игровой ник',add:'Добавить',remove:'Удалить',close:'Отмена',apply:'Применить',failed:'Не удалось обновить гостей. Попробуй ещё раз.',invalid:'Укажи корректный ник.',greeting:'Приветствовать игроков при входе'},
+  de:{title:'KI-Chat-Gäste',note:'Exakte Spielernamen. Die Liste bleibt auf diesem PC für dein DDFile-Konto gespeichert.',manual:'Exakte Spielernamen für diese Launcher-Sitzung.',name:'Spielername',add:'Hinzufügen',remove:'Entfernen',close:'Abbrechen',apply:'Übernehmen',failed:'Gäste konnten nicht aktualisiert werden.',invalid:'Gib einen gültigen Namen ein.',greeting:'Spieler beim Beitritt begrüßen'},
+  zh:{title:'AI 聊天访客',note:'请输入准确的游戏昵称。名单会按 DDFile 账号保存在此电脑。',manual:'请输入准确的游戏昵称，名单在本次启动器会话内有效。',name:'游戏昵称',add:'添加',remove:'移除',close:'取消',apply:'应用',failed:'无法更新访客，请重试。',invalid:'请输入有效昵称。',greeting:'玩家加入时打招呼'},
+};
+function renderGameSettings(){
+  const c=guestLabels[locale];
+  guestButton.textContent=c.title+' · '+savedGuestList.length+'/8';
+  guestButton.disabled=!settingsReady;
+  document.querySelector('#greet-on-join-label').textContent=c.greeting;
+  if(!guestDialog.open)return;
+  document.querySelector('#guest-title').textContent=c.title+' · '+guestDraft.length+'/8';
+  document.querySelector('#guest-note').textContent=accountState.account?c.note:c.manual;
+  guestName.placeholder=c.name;guestName.setAttribute('aria-label',c.name);
+  guestAdd.textContent=c.add;guestClose.textContent=c.close;guestApply.textContent=c.apply;
+  guestName.disabled=guestAdd.disabled=guestBusy||guestDraft.length>=8;
+  guestClose.disabled=guestBusy;
+  guestApply.disabled=guestBusy||JSON.stringify(guestDraft)===JSON.stringify(savedGuestList);
+  guestStatus.hidden=!guestError;guestStatus.textContent=c[guestError]||'';
+  guestList.replaceChildren(...guestDraft.map((name,index)=>{
+    const row=document.createElement('li'),label=document.createElement('span'),remove=document.createElement('button');
+    label.textContent=label.title=name;
+    remove.type='button';remove.textContent='×';remove.disabled=guestBusy;
+    remove.setAttribute('aria-label',c.remove+' '+name);
+    remove.addEventListener('click',()=>{guestDraft.splice(index,1);guestError='';renderGameSettings();guestName.focus();});
+    row.append(label,remove);return row;
+  }));
+}
+async function refreshGameSettings(){
+  const id=accountState.account?.id;
+  settingsReady=false;
+  renderGameSettings();
+  const settings=await window.tee.gameSettings().catch(()=>null);
+  if(!settings||accountState.account?.id!==id)return;
+  greetOnJoin.checked=settings.greetOnJoin;
+  savedGuestList=settings.guests;
+  settingsReady=true;
+  renderGameSettings();
+}
+guestButton.addEventListener('click',()=>{
+  guestDraft=[...savedGuestList];guestError='';guestName.value='';guestDialog.showModal();renderGameSettings();
+});
+guestClose.addEventListener('click',()=>guestDialog.close());
+guestDialog.addEventListener('cancel',event=>{if(guestBusy)event.preventDefault();});
+document.querySelector('#guest-add-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  const name=guestName.value.trim();
+  if(guestBusy||!name||guestDraft.length>=8)return;
+  if(/[\p{Cc}\p{Cf}]/u.test(name)){guestError='invalid';renderGameSettings();return;}
+  if(!guestDraft.includes(name))guestDraft.push(name);
+  guestName.value='';guestError='';renderGameSettings();
+});
+guestApply.addEventListener('click',async()=>{
+  const accountId=accountState.account?.id;
+  guestBusy=true;guestError='';renderGameSettings();
+  const guests=await window.tee.setGuests(guestDraft).catch(()=>null);
+  guestBusy=false;
+  if(accountState.account?.id!==accountId)return;
+  if(guests){savedGuestList=guests;guestDialog.close();}else guestError='failed';
+  renderGameSettings();
+});
+greetOnJoin.addEventListener('change',async()=>{
+  const enabled=greetOnJoin.checked;
+  greetOnJoin.disabled=true;
+  if(!await window.tee.setGreetings(enabled).catch(()=>false))greetOnJoin.checked=!enabled;
+  greetOnJoin.disabled=false;
+});
 function renderAccount(){
   const c=accountCopy[locale],a=accountState.account,pending=accountState.state==='pending';
   login.textContent=c.login;logout.textContent=pending?accountLabels[locale].cancel:c.logout;refreshAccount.textContent=c.refresh;
@@ -158,13 +235,12 @@ function renderText() {
   document.querySelector('#follow-restart').textContent = followGuide[locale][1];
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = copy(node.dataset.copy);
   nickname.placeholder = copy('nicknameHint');
-  guests.placeholder = copy('guestNames');
+  renderGameSettings();
   const kog = kogCopy[locale];
   document.querySelector('#connection-options-label').textContent = accountLabels[locale].options;
   document.querySelector('#kog-code-label').textContent = accountLabels[locale].kog;
   kogCode.placeholder = accountLabels[locale].kogPlaceholder;
   kogCode.title = accountLabels[locale].kogHint;
-  document.querySelector('#guest-limit').textContent = { en:'up to 8', ru:'до 8', de:'bis zu 8', zh:'最多 8 个' }[locale];
   const detail = message.key ? copy(message.key) : translateStatus(message.text, locale);
   const summary = connectionSummaryCopy[locale];
   if (message.summary && Object.hasOwn(summary, message.summary)) {
@@ -226,17 +302,18 @@ checkConnection.addEventListener('click', async () => {
   }
 });
 void window.tee.version().then(value => { version = value; renderText(); });
-window.tee.onAccount(value=>{const changed=value.account?.id!==accountState.account?.id;accountState=value;if(changed)aiChat.checked=Boolean(value.account?.verified);renderAccount();});
-void window.tee.account().then(value=>{accountState=value;aiChat.checked=Boolean(value.account?.verified);renderAccount();});
+window.tee.onAccount(value=>{const changed=value.account?.id!==accountState.account?.id;accountState=value;if(changed){aiChat.checked=Boolean(value.account?.verified);if(guestDialog.open)guestDialog.close();void refreshGameSettings();}renderAccount();});
+void window.tee.account().then(value=>{accountState=value;aiChat.checked=Boolean(value.account?.verified);void refreshGameSettings();renderAccount();});
 login.addEventListener('click',()=>void window.tee.signIn(locale).catch(()=>{}));
 logout.addEventListener('click',()=>void window.tee.signOut().catch(()=>{}));
 refreshAccount.addEventListener('click',()=>void window.tee.refreshAccount().catch(()=>{}));
 renderText();
 void window.tee.setLanguage(locale);
-new ResizeObserver(([entry]) => {
-  const height = Math.ceil(entry.borderBoxSize[0].blockSize);
-  void window.tee.fitContent(height);
-}).observe(document.querySelector('main'), { box: 'border-box' });
+const mainContent=document.querySelector('main');
+const fitMain=()=>void window.tee.fitContent(Math.ceil(mainContent.getBoundingClientRect().height),window.innerHeight).catch(()=>{});
+window.addEventListener('resize',fitMain);
+new ResizeObserver(fitMain).observe(mainContent,{box:'border-box'});
+fitMain();
 function setStatus(next) { message = next; renderText(); }
 diagnostic.addEventListener('click', async () => {
   diagnosticState = await window.tee.copyDiagnostic().catch(() => false) ? 1 : 2;
@@ -251,7 +328,7 @@ window.tee.onStatus(({state,message,summary,kog,diagnostic: available,following,
   activeAiChat=sessionAi;
   setStatus({text:message,summary,kog});
   status.dataset.state = state;
-  address.disabled = password.disabled = kogCode.disabled = code.disabled = nickname.disabled = guests.disabled = connect.disabled = active || state === 'stopping';
+  address.disabled = password.disabled = kogCode.disabled = code.disabled = nickname.disabled = connect.disabled = active || state === 'stopping';
   follow.disabled = chooseLog.disabled = active || following || state === 'stopping';
   disconnect.disabled = !active && !following;
   disconnect.hidden = !activeConnection && !following;
@@ -269,15 +346,10 @@ document.querySelector('#game-connection').addEventListener('submit', event => {
     else login.focus();
     return;
   }
-  const guestNames = [...new Set(guests.value.split(',').map(name => name.trim()).filter(Boolean))];
-  if (guestNames.length > 8 || guestNames.some(name => name.length > 32)) {
-    setStatus({key:'badGuests'});
-    return;
-  }
   code.value = '';
   const kogLogin = kogCode.value.trim();
   kogCode.value = '';
-  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked,locale,accountState.account?aiChat.checked:undefined,kogLogin);
+  void window.tee.connect(address.value,secret,access,nickname.value.trim(),follow.checked,locale,accountState.account?aiChat.checked:undefined,kogLogin);
 });
 disconnect.addEventListener('click', () => void window.tee.disconnect());
 
