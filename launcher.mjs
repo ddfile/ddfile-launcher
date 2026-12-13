@@ -15,7 +15,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, gameListChatLines, gameListChatDelay, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
+import { gameChatLines, gameListChatLines, createGameChatPacer, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
   readGameReport,localSkinCommand,localClanCommand } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, createNativeTimes, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
@@ -332,7 +332,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
     const dnd = createGameDnd();
     const recentPublic = new Map();
     const nativeTimes = createNativeTimes(message=>client.game.Say(message),active.abort.signal);
-    let listLastSent=-Infinity, listChatScore=0;
+    const chatPacer=createGameChatPacer(message=>client.game.Say(message));
     client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); recentPublic.clear(); });
     client.on('snapshot', () => {
       const snapshot = client.SnapshotUnpacker;
@@ -445,7 +445,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
             snapshot.getObjClientInfo(player.client_id)?.name === joining);
           if (matching.length !== 1) return;
           const greeting = greetings.greet(joining);
-          if (greeting) client.game.Say(greeting);
+          if (greeting) chatPacer.send(greeting);
         }, 1000);
         return;
       }
@@ -478,7 +478,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         const notice = dnd.mention(message, name, ready);
         if (!notice) return;
         active.lastReply = Date.now();
-        client.game.Say(gameChatLines(name.replace(/^\/+/, '') || 'Player', notice)[0]);
+        chatPacer.send(gameChatLines(name.replace(/^\/+/, '') || 'Player', notice)[0]);
         return;
       }
       if (active.greetingTimer) {
@@ -500,10 +500,10 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         const prefix = nickname + ': ';
         const line = gameWhisperLine(name, text.startsWith(prefix) ? text.slice(prefix.length) : text);
         if (!line) return false;
-        client.game.Say(line);
+        chatPacer.send(line);
         return true;
       };
-      const say = text => whisper ? whisperToSender(text) : client.game.Say(text);
+      const say = text => whisper ? whisperToSender(text) : chatPacer.send(text);
       const noticeLang=commandLanguages.get(client_id,name,
         /\p{Script=Cyrillic}/u.test(question)?'ru':/\p{Script=Han}/u.test(question)?'zh':launcherLanguage,command);
       const accessNotice = reason => {
@@ -701,7 +701,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           return;
         }
         active.lastReply = Date.now();
-        client.game.Say(draft.line);
+        chatPacer.send(draft.line);
         rememberTranslation(true, name, draft.recipient, draft.recipientId, draft.language, draft.relay);
         return;
       }
@@ -986,9 +986,9 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
             }
             if (recipient) translationDrafts.set(client_id, { sender: name, recipient, recipientId, line: privateLine,
               language: data.sourceLanguage, relay: data.relay, until: Date.now() + 120000 });
-            client.game.Say(previewLine);
+            chatPacer.send(previewLine);
           } else {
-            client.game.Say(publicLine);
+            chatPacer.send(publicLine);
             if (recipient) rememberTranslation(false, name, recipient, recipientId, data.sourceLanguage, data.relay);
           }
           active.lastReply = Date.now();
@@ -1022,14 +1022,11 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
             remember(data.reply,data.dialogue);
             active.conversations.get(conversationKey).feedbackReceipt=data.feedbackReceipt;
             for(const row of rows){
-              const delay=gameListChatDelay([...row].length,whisper,performance.now()-listLastSent,listChatScore);
+              const delay=chatPacer.listDelay([...row].length,whisper);
               if(delay)await wait(Math.ceil(delay),undefined,{signal:active.abort.signal});
               if(session!==active||active.stopping||(active.ownerState&&active.ownerState()!=='present')||
                  client.SnapshotUnpacker.getObjClientInfo(client_id)?.name!==name)break;
               if(say(row)===false)break;
-              const now=performance.now();
-              listChatScore=Math.max(0,listChatScore-(now-listLastSent)/20)+250;
-              listLastSent=now;
               active.lastReply=Date.now();
             }
             return;

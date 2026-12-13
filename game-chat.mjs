@@ -358,6 +358,21 @@ export function gameListChatDelay(length,whisper,elapsed,score) {
   return Math.max(0,interval-elapsed,(score+250-750)*20-elapsed);
 }
 
+export function createGameChatPacer(send,now=()=>performance.now()) {
+  let lastSent=-Infinity,score=0;
+  return {
+    send(message){
+      const at=now();
+      score=Math.max(0,score-(at-lastSent)/20)+250;
+      lastSent=at;
+      return send(message);
+    },
+    listDelay(length,whisper){
+      return gameListChatDelay(length,whisper,now()-lastSent,score);
+    },
+  };
+}
+
 export function gameChatLines(nickname, reply, budget = limit, page = {}) {
   page.remaining = "";
   const clean = value => String(value || '')
