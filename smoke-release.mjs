@@ -624,7 +624,7 @@ try {
     '[GER] Runner '+index+' · 01:02.30 · 2 дн. назад')];
   await exchange('/times '+secondMap,{question:'/times '+secondMap,reply:timesLines.join('\n'),commandLanguage:'ru',timesLines},true);
   await exchange('/top', {question:'/top',reply:'Top five fixture.',commandLanguage:'ru'});
-  await exchange('/teamtop5 '+firstMap, {question:'/teamtop5 '+firstMap,reply:'Team top five fixture.',commandLanguage:'ru'});
+  await exchange('/top5team '+firstMap, {question:'/top5team '+firstMap,reply:'Team top five fixture.',commandLanguage:'ru'});
   await exchange('/points Solo Cireme', {question:'/points Solo Cireme',reply:'Category points fixture.',commandLanguage:'ru'});
   const chatLines=['DDNet · Solo · Очки Rank · Top 5',...Array.from({length:5},(_,index)=>
     '#'+(index+1)+' Runner '+index+' · '+(500-index))];

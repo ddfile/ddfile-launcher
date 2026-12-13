@@ -19,7 +19,7 @@ for (const [language, rows] of Object.entries(primary)) for (const [name, alias]
 for (const [alias,name,language] of [
   ['поинты','points','ru'],['топ5','top','ru'],['top5','top',''],['teamtop5','teamtop',''],['teamrankpoints','teampoints',''],['топкоманд','teamtop','ru'],['топтим','teamtop','ru'],['teamtopfive','teamtop',''],['pt','playtime',''],['commands','cmdlist',''],['еще','more','ru'],
   ['очкиранга','rankpoints','ru'],['очкитимранга','teampoints','ru'],['о','about','ru'],
-  ['top5teamrankpoints','top5teampoints',''],
+  ['top5team','teamtop',''],['top5teamrankpoints','top5teampoints',''],
   ['abschluesse','finishes','de'],['aktivitaet','activity','de'],['ueberspringen','skip','de'],
   ['zuruecksetzen','reset','de'],['ueber','about','de'],['指令','cmdlist','zh'],
 ]) aliases.set(alias,{name,language});
