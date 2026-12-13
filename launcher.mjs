@@ -1178,14 +1178,17 @@ app.whenReady().then(async () => {
     if (!trusted(event) || closing || !Number.isInteger(contentHeight) || contentHeight < 100 || contentHeight > 1600) return;
     const bounds = window.getBounds();
     const { y, height: available } = screen.getDisplayMatching(bounds).workArea;
-    const nativeHeight=window.getContentBounds().height;
+    const content=window.getContentBounds();
     const scale=window.webContents.getZoomFactor();
     const viewport=Number.isInteger(viewportHeight)&&viewportHeight>=100&&viewportHeight<=2000
-      ? viewportHeight : Math.round(nativeHeight/scale);
-    if(viewport>=contentHeight&&viewport<=contentHeight+3)return;
-    const height=Math.min(available,bounds.height+Math.round((contentHeight+2-viewport)*scale));
-    const top = Math.max(y, Math.min(bounds.y, y + available - height));
-    if(bounds.height!==height||bounds.y!==top)window.setBounds({...bounds,y:top,height});
+      ? viewportHeight : Math.round(content.height/scale);
+    if(viewport>=contentHeight&&viewport<=contentHeight+8)return;
+    const frame=Math.max(0,bounds.height-content.height);
+    // Keep a few pixels for native Windows frame and DPI rounding.
+    const required=Math.min(available-frame,Math.ceil((contentHeight+6)*scale));
+    const top=Math.max(y,Math.min(bounds.y,y+available-required-frame));
+    if(bounds.y!==top)window.setPosition(bounds.x,top);
+    if(content.height!==required)window.setContentSize(content.width,required);
   });
   ipcMain.handle('connect', async (event, {address,password,code,nickname,follow,language,aiChat,kogCode = ''} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&

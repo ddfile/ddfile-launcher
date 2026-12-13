@@ -293,7 +293,7 @@ async function prepareTransportCopy(endpoint, address) {
     const fit = async () => {
       for (let tick = 0; tick < 50; tick++) {
         const height = Math.ceil(main.getBoundingClientRect().height);
-        if (window.innerHeight >= height && window.innerHeight <= height + 4) return true;
+        if (window.innerHeight >= height && window.innerHeight <= height + 10) return true;
         await new Promise(resolve => setTimeout(resolve, 40));
       }
       return false;
