@@ -17,7 +17,7 @@ import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
   readGameReport,localSkinCommand,localClanCommand } from './game-chat.mjs';
-import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
+import { createGameDnd, createGameGreetings, createNativeTimes, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 import { checkDdfileConnection, connectionSnapshot, connectionSummary, parseGameAddress } from './connection-health.mjs';
 
 let window, session, lastDiagnostic, following, selectedLog;
@@ -330,6 +330,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
     });
     const dnd = createGameDnd();
     const recentPublic = new Map();
+    const nativeTimes = createNativeTimes(message=>client.game.Say(message),active.abort.signal);
     client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); recentPublic.clear(); });
     client.on('snapshot', () => {
       const snapshot = client.SnapshotUnpacker;
@@ -418,6 +419,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local) return;
       if (client_id < 0) {
+        nativeTimes.receive(event);
         if (active.kog || !gameSettings.greetOnJoin) return;
         const joiningName = gameJoinName(event);
         const pendingName = active.greetingName;
@@ -467,7 +469,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
       const continuesReply = saved?.name === name && saved.remaining && Date.now() - saved.at < 600000 &&
         (command?.name==='more'&&!command.error&&!command.args || /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim()));
       const confirmsTranslation = whisper && /^send[.!]?$/iu.test(message.trim());
-      const toolContinuation=saved?.name===name&&saved.dialogue?.kind==='game-command-tool'&&Date.now()-saved.dialogue.at<600000&&/^(?:AI Tee:\s*)?(?:more|next|ещ[её]|дальше|mehr|weiter|更多|下一页)[.!?。！？ ]*$/iu.test(message.trim());
+      const toolContinuation=saved?.name===name&&['game-command-tool','game-command-times'].includes(saved.dialogue?.kind)&&Date.now()-saved.dialogue.at<600000&&/^(?:AI Tee:\s*)?(?:more|next|ещ[её]|дальше|mehr|weiter|更多|下一页)[.!?。！？ ]*$/iu.test(message.trim());
       const ready = Date.now() - (active.lastReply || 0) >= (watchChoice || confirmsTranslation || continuesReply ? 1000 : 4500) && !active.pending;
       if (!whisper && !watchChoice && !/^AI Tee:\s*\S/i.test(message)) {
         if (!dnd.size) return;
@@ -565,7 +567,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         active.lastReply = Date.now();
         return;
       }
-      const listContinuation = saved?.name === name && ['game-command-list','game-command-skin','game-command-tool'].includes(saved.dialogue?.kind) &&
+      const listContinuation = saved?.name === name && ['game-command-list','game-command-skin','game-command-tool','game-command-times'].includes(saved.dialogue?.kind) &&
         Date.now() - saved.dialogue.at < 600000 && saved.dialogue.hasMore;
       if (command?.name === 'more' && !continuesReply && !listContinuation) {
         say(formatReply(commandText(commandLanguage,'No further reply.','Продолжения нет.','Keine weitere Antwort.','没有更多回复。'))[0]);
@@ -876,15 +878,17 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
       const started = performance.now();
       let phase = 'request', response;
       try {
-        response = await fetch(gameEndpoint, {
+        const requestAnswer=(live)=>fetch(gameEndpoint, {
           method: 'POST',
           redirect: 'error',
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
             ...(translation ? { action: 'translate', language: translation.language, recipient: translation.recipient, whisper, relay: thread?.token }
-              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure,...(command?.name==='report'?{commandLanguage}:{}) } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command||watchChoice||toolContinuation ? {commandLanguage} : {}),...(clanCommand?.tag?{commandClan:clanCommand.tag}:{}) }) }),
+              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure,...(command?.name==='report'?{commandLanguage}:{}) } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(live?{nativeTimes:true}:{}), ...(command||watchChoice||toolContinuation ? {commandLanguage} : {}),...(clanCommand?.tag?{commandClan:clanCommand.tag}:{}) }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
+        const wantsLiveTimes=!active.kog&&(command?.name==='times'||context.dialogue?.kind==='game-command-times');
+        response=await requestAnswer(wantsLiveTimes);
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
         if (response.status === 401) {
           void stop('DDFile session expired. Reconnect with a new code.', 'error');
@@ -906,7 +910,23 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           return;
         }
         phase = 'response_json';
-        const data = await response.json();
+        let data = await response.json();
+        if(response.ok&&wantsLiveTimes&&data.nativeTimes?.map===active.mapName){
+          const {map,player,start,lang}=data.nativeTimes;
+          const rows=await nativeTimes.request({player,start});
+          if(session!==active||active.stopping)return;
+          if(rows&&active.mapName===map){
+            const source=commandText(lang,'Game server','Игровой сервер','Spielserver','游戏服务器');
+            const empty=commandText(lang,'No finishes in this range.','В этом диапазоне финишей нет.','Keine Abschlüsse in diesem Bereich.','该范围内没有通关记录。');
+            data={reply:[[map,player,source].filter(Boolean).join(' · '),...(rows.length?rows:[empty])].join('\n')};
+            if(rows.length===5&&start+5<=100)data.dialogue={kind:'game-command-times',actor:name,map,player,start:start+5,
+              at:Date.now(),snapshot:null,hasMore:true};
+          }else{
+            response=await requestAnswer(false);
+            data=await response.json();
+            if(session!==active||active.stopping)return;
+          }
+        }
         phase = 'answer_delivery';
         if (response.status === 403 && data.error === 'ddfile_nickname_required') {accessNotice('member');return;}
         if (!response.ok) {
@@ -1160,10 +1180,10 @@ app.whenReady().then(async () => {
     const { y, height: available } = screen.getDisplayMatching(bounds).workArea;
     const nativeHeight=window.getContentBounds().height;
     const scale=window.webContents.getZoomFactor();
-    const measured=Number.isInteger(viewportHeight)?Math.round(viewportHeight*scale):nativeHeight;
-    const viewport=Math.abs(measured-nativeHeight)<=16?measured:nativeHeight;
-    const titleBar = Math.max(0, bounds.height - viewport);
-    const height = Math.min(available, Math.ceil(contentHeight*scale) + titleBar + 2);
+    const viewport=Number.isInteger(viewportHeight)&&viewportHeight>=100&&viewportHeight<=2000
+      ? viewportHeight : Math.round(nativeHeight/scale);
+    if(viewport>=contentHeight&&viewport<=contentHeight+3)return;
+    const height=Math.min(available,bounds.height+Math.round((contentHeight+2-viewport)*scale));
     const top = Math.max(y, Math.min(bounds.y, y + available - height));
     if (bounds.height !== height || bounds.y !== top) {
       clearTimeout(resizeLock);

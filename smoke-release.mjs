@@ -225,6 +225,10 @@ async function setupFixture(state) {
         response.end('error code: 1102');
         return;
       }
+      if(step.nativeTimes){
+        assert.equal(input.nativeTimes,true);
+        return reply(200,{nativeTimes:step.nativeTimes});
+      }
       return step.status ? reply(step.status, { error: 'fixture_unavailable' })
         : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink, mapLinkRetry:step.mapLinkRetry,skinLink:step.skinLink });
     } catch (error) {
@@ -609,6 +613,8 @@ try {
     // The release client intentionally rate-limits regular answers.
     await delay(4800);
   }
+  await exchange('/times', {question:'/times',reply:'Игровой сервер',commandLanguage:'ru',
+    nativeTimes:{map:firstMap,player:'',start:1,lang:'ru'}},true);
   await exchange('/top', {question:'/top',reply:'Top five fixture.',commandLanguage:'ru'});
   await exchange('/teamtop5 '+firstMap, {question:'/teamtop5 '+firstMap,reply:'Team top five fixture.',commandLanguage:'ru'});
   await exchange('/points Solo Cireme', {question:'/points Solo Cireme',reply:'Category points fixture.',commandLanguage:'ru'});

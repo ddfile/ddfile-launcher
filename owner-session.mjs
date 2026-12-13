@@ -79,6 +79,38 @@ export function ownerLeftInChat(event, nickname) {
       event.message.startsWith("'" + nickname + "' has left the game ("));
 }
 
+export function createNativeTimes(send,signal,timeout=2600) {
+  let pending;
+  const finish=value=>{
+    if(!pending)return;
+    const {resolve,timer}=pending;
+    pending=undefined;
+    clearTimeout(timer);
+    resolve(value);
+  };
+  signal.addEventListener('abort',()=>finish(null),{once:true});
+  return {
+    request({player,start}){
+      if(signal.aborted||pending||typeof player!=='string'||Buffer.byteLength(player)>15||/^me$/iu.test(player)||
+        /[\p{Cc}\p{Cf}"\\]/u.test(player)||!Number.isInteger(start)||start<1||start>100)return null;
+      return new Promise(resolve=>{
+        pending={resolve,timer:setTimeout(()=>finish(null),timeout),rows:null};
+        send(player?'/times "'+player+'" '+start:'/times'+(start===1?'':' '+start));
+      });
+    },
+    receive(event){
+      if(!pending||event.client_id!==-1||event.team!==0||typeof event.message!=='string')return;
+      const line=event.message.replace(/^\*\*\* /u,'');
+      if(line==='There are no times in the specified range'){finish([]);return;}
+      if(/^[- ]+Last Times[- ]+$/u.test(line)){pending.rows=[];return;}
+      if(!pending.rows)return;
+      if(/^-{10,}$/u.test(line)){finish(pending.rows);return;}
+      if(pending.rows.length<5&&line.length<=124&&!/[\p{Cc}\p{Cf}]/u.test(line)&&/\b\d+:\d{2}(?::\d{2})?\.\d{2}\b/u.test(line))
+        pending.rows.push(line);
+    },
+  };
+}
+
 export function gameJoinName(event) {
   if (event.client_id !== -1 || event.team !== 0) return '';
   return /^(?:\*\*\* )?'([^\u0000-\u001f\u007f]+)' entered and joined the game$/u.exec(event.message)?.[1] || '';
