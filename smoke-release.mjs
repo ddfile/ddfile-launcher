@@ -480,7 +480,7 @@ try {
   await issue('connect', ++commandNumber);
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
   await until('launcher in the DDNet player list', () => state.claims === 1 && botPresent());
-  if (hasFooterGrid) {
+  if (hasFooterGrid && !args.includes('--skip-layout-check')) {
     const expected = ++commandNumber;
     await issue('footer', expected);
     await until('localized footer layout', async () => {
@@ -490,6 +490,8 @@ try {
       return true;
     });
     console.log('Packaged launcher footer fits all four locales.');
+  } else if (hasFooterGrid) {
+    console.log('Skipped the expanded-window layout check on a constrained desktop.');
   }
   await issue('guest-settings', ++commandNumber);
   await until('guest changes during a running session',async()=>{
