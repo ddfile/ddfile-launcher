@@ -405,7 +405,7 @@ async function prepareTransportCopy(endpoint, address) {
     hasFooterGrid: html.includes('class="launcher-footer"'), hasSummary: launcher.includes('connectionSummary(session)') };
 }
 
-try {
+smoke: try {
   await verifyStartup();
   const port = await freeUdpPort();
   const address = loopback + ':' + port;
@@ -480,6 +480,15 @@ try {
   await issue('connect', ++commandNumber);
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
   await until('launcher in the DDNet player list', () => state.claims === 1 && botPresent());
+  if (args.includes('--language-only')) {
+    await issue('russian-interface', ++commandNumber);
+    await localCommand('ddnet', /AI chat: DDFile Discord members/u, true, colorTarget);
+    await localCommand('/help stats', /DDNet player overview/u, false, colorTarget);
+    await localCommand('/hilfe statistik', /DDNet-Spielerübersicht/u, false, colorTarget);
+    await localCommand('/помощь статистика', /Обзор игрока DDNet/u, false, player);
+    console.log('English access notice and English, German and Russian commands passed with a Russian launcher interface.');
+    break smoke;
+  }
   if (hasFooterGrid && !args.includes('--skip-layout-check')) {
     const expected = ++commandNumber;
     await issue('footer', expected);
