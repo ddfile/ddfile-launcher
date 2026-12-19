@@ -1,4 +1,5 @@
 import {readGameCommand,commandHelp,commandDirectory,commandError,commandText,createCommandLanguages} from './game-commands.mjs';
+import {detectGameReplyLanguage} from './ask-language.js';
 import {safeSkinCommandLink} from './game-skin-command.mjs';
 import {createLauncherAccount} from './launcher-account.mjs';
 import {accountCopy} from './ai-tee-account-copy.mjs';
@@ -486,7 +487,8 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         active.greetingTimer = undefined;
       }
       let question = [...fullQuestion].slice(0, 240).join('');
-      let commandLanguage = commandLanguages.get(client_id,name,launcherLanguage,command);
+      const questionLanguage = detectGameReplyLanguage(question);
+      let commandLanguage = commandLanguages.get(client_id,name,questionLanguage,command);
       if (!question) return;
       const stopwatchCommand = readStopwatch(command?.name==='stopwatch'?'/stopwatch '+command.args:question);
       const nickname = name.replace(/^\/+/, '') || 'Player';
@@ -504,8 +506,6 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         return true;
       };
       const say = text => whisper ? whisperToSender(text) : chatPacer.send(text);
-      const noticeLang=commandLanguages.get(client_id,name,
-        /\p{Script=Cyrillic}/u.test(question)?'ru':/\p{Script=Han}/u.test(question)?'zh':launcherLanguage,command);
       const accessNotice = reason => {
         const key=JSON.stringify([name,reason]);
         const time=Date.now();
@@ -516,7 +516,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           ownerLimit:['Daily AI limit reached. Commands: /cmdlist.','Лимит ИИ-чата на сегодня исчерпан. Команды — /cmdlist.','KI-Tageslimit erreicht. Befehle: /cmdlist.','今日 AI 额度已用尽。指令：/cmdlist。'],
           actorLimit:['AI chat is busy. Try again in a minute.','Подожди минуту перед следующим вопросом к ИИ.','Versuche es in einer Minute erneut.','请一分钟后再次发送 AI 聊天消息。'],
         };
-        if(whisperToSender(commandText(noticeLang,...messages[reason])))
+        if(whisperToSender(commandText(commandLanguage,...messages[reason])))
           active.accessNotices.set(key,reason==='actorLimit'?time+60000:Infinity);
       };
       const sendSecond = second => {
@@ -659,7 +659,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           snapshot.getObjClientInfo(player.client_id)?.name === target);
         return matches.length === 1 ? matches[0].client_id : undefined;
       };
-      const translationText = (en, ru) => /\p{Script=Cyrillic}/u.test(question) ? ru : en;
+      const translationText = (en, ru) => commandLanguage === 'ru' ? ru : en;
       const translationNotice = (en, ru) => {
         active.lastReply = Date.now();
         say(formatReply(translationText(en, ru))[0]);
@@ -844,7 +844,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         const history = [...context.history, {role:'user',content:question}, {role:'assistant',content:reply.slice(0,500)}].slice(-4);
         active.conversations.set(conversationKey, { name, history, dialogue, at: Date.now() });
       };
-      if (!active.greetedRudra && name === 'Rudra' && active.guests.includes(name) && /^(?:привет|здравствуй|hi|hello|hey)[.!?]*$/iu.test(question)) {
+      if (!active.greetedRudra && name === 'Rudra' && active.guests.includes(name) && /^(?:привет|здравствуй)[.!?]*$/iu.test(question)) {
         const reply = 'Привет! Можем поговорить о влиянии творчества Гейне на русскую поэзию?';
         active.greetedRudra = true;
         active.lastReply = now;
@@ -860,9 +860,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         if (failedAt - (active.lastOutageNotice || 0) < 60000) return;
         active.lastOutageNotice = failedAt;
         if (translation) translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
-        else if(command)say(formatReply(commandText(commandLanguage,'DDFile is temporarily unavailable.','DDFile временно недоступен.','DDFile ist vorübergehend nicht verfügbar.','DDFile 暂时不可用。'))[0]);
-        else say(formatReply(/\p{Script=Cyrillic}/u.test(question)
-          ? 'DDFile временно недоступен.' : 'DDFile is temporarily unavailable.')[0]);
+        else say(formatReply(commandText(commandLanguage,'DDFile is temporarily unavailable.','DDFile временно недоступен.','DDFile ist vorübergehend nicht verfügbar.','DDFile 暂时不可用。'))[0]);
       };
       active.lastReply = now;
       const saveFailure = (phase, response, code) => {

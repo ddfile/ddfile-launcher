@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.8.9",
+  "version": "0.8.10",
   "private": true,
   "type": "module",
   "scripts": {
@@ -45,6 +45,7 @@
       "live-demo-window.js",
       "ai-tee.ico",
       "game-chat.mjs",
+      "ask-language.js",
       "game-skin-color-intent.mjs",
       "launcher-copy.js",
       "game-commands.mjs",

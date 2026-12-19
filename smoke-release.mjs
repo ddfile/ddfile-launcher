@@ -375,6 +375,7 @@ async function prepareTransportCopy(endpoint, address) {
         : command.action === 'health' ? ${JSON.stringify(healthScript)}
           : command.action === 'footer' ? ${JSON.stringify(footerScript)}
         : command.action === 'guest-settings' ? '(async()=>{await window.tee.setGreetings(false);if(!await window.tee.setGuests(["Smoke Guest"]))return null;return window.tee.gameSettings();})()'
+        : command.action === 'russian-interface' ? 'window.tee.setLanguage("ru")'
             : command.action === 'summary' ? ${JSON.stringify(summaryScript)}
             : command.action === 'live-start' ? 'document.getElementById("tab-live").click();document.getElementById("live-toggle").click()'
             : command.action === 'live-publish' ? 'document.getElementById("live-title").value="Fixture test stream";document.getElementById("live-test").checked=true;document.getElementById("live-toggle").click()'
@@ -554,6 +555,8 @@ try {
     assert.equal(state.errors.length,0,state.errors.join('; '));
     return start;
   }
+  await issue('russian-interface', ++commandNumber);
+  await localCommand('ddnet', /AI chat: DDFile Discord members/u, true, colorTarget);
   await localCommand('67', /67$/u);
   await localCommand('/67', /67$/u,true);
   await localCommand('/help', /Use \/cmdlist/u);

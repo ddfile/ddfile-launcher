@@ -2,6 +2,7 @@ import { skinColorRequest } from './game-skin-color-intent.mjs';
 import {commandText} from './game-commands.mjs';
 import {readSkinArguments} from './game-skin-command.mjs';
 import {readClanArguments} from './game-clan-command.mjs';
+import {detectGameReplyLanguage} from './ask-language.js';
 
 const limit = 124;
 
@@ -216,11 +217,8 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
   question = question.trim().replace(/\s+/gu, ' ')
     .replace(/^(?:подскажи(?:те)?|скажи(?:те)?|please|bitte)[, ]+|^请问[，, ]*/iu, '')
     .replace(/[, ]+(?:пожалуйста|please|bitte)([?!.]*)$/iu, '$1');
-  const ru = /\p{Script=Cyrillic}/u.test(question);
-  const zh = /\p{Script=Han}/u.test(question);
-  const de = /^(?:mein\p{L}*|welch\p{L}*|was|wer|wie|in welchem|skinfarben|clan von|spieler)\b/iu.test(question);
-  const local = (en, russian, german, chinese) => ({ru:russian, de:german, zh:chinese, en})[color?.lang] ||
-    (zh ? chinese : ru ? russian : de ? german : en);
+  let language = color?.lang || detectGameReplyLanguage(question);
+  const local = (en, ru, de, zh) => commandText(language,en,ru,de,zh);
   const readOnly = !/^(?:поменяй|измени|установи|set|change|switch|ändere|wechsel|更换|修改)(?:\s|(?=皮肤|颜色|战队))/iu.test(question);
   if (!readOnly) return null;
   const deMap = /^(?:auf welcher (?:map|karte) (?:sind wir|bin ich)|welche (?:map|karte) spielen wir(?: gerade)?|aktuelle (?:map|karte))[?!]*$/iu.test(question);
@@ -256,6 +254,7 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
     || /^(.+?)\s*的皮肤(?:颜色)?[?？!！]*$/u.exec(question)?.[1];
   const named = (namedClan || color?.name || namedAppearance)?.trim();
   if (!own && !named) return null;
+  if (named && !color) language = detectGameReplyLanguage(question.replace(named,''));
   const explicit = color?.exact ? color.name : named?.match(/^["«“](.+)["»”]\s*[?？!！.]*$/u)?.[1];
   const matches = own && authorInfo?.id === authorId && authorInfo.name ? [authorInfo]
     : own ? players.filter(player => player.id === authorId)
