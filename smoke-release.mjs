@@ -481,6 +481,7 @@ smoke: try {
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
   await until('launcher in the DDNet player list', () => state.claims === 1 && botPresent());
   if (args.includes('--commands-only')) {
+    await delay(10000);
     const start = chat.length;
     player.game.Say('AI Tee: сколько solo карт пройдено у игрока '+nickname);
     await until('private commands-only notice',()=>chat.slice(start).some(row=>row.team===3&&/ИИ-чат выключен.*\/cmdlist/u.test(row.message)));
