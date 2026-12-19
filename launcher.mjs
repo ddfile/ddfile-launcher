@@ -519,6 +519,10 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
         if(whisperToSender(commandText(commandLanguage,...messages[reason])))
           active.accessNotices.set(key,reason==='actorLimit'?time+60000:Infinity);
       };
+      if (active.aiChat === false && !command) {
+        accessNotice('disabled');
+        return;
+      }
       const sendSecond = second => {
         if (second) {
           active.lastReply = Date.now() + 4500;
@@ -929,7 +933,7 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
           }
         }
         phase = 'answer_delivery';
-        if (response.status === 403 && data.error === 'ddfile_nickname_required') {accessNotice('member');return;}
+        if (response.status === 403 && data.error === 'ddfile_nickname_required') {accessNotice(active.aiChat?'member':'disabled');return;}
         if (!response.ok) {
           if (response.status === 409) {
             const code = typeof data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(data.error) ? data.error : 'http_error';

@@ -189,7 +189,7 @@ async function setupFixture(state) {
         assert.equal(input.ownerNickname, nickname);
         assert.equal(input.aiChat,true);
         state.claims += 1;
-        return reply(200, { nicks: [nickname,...(input.guests||[])], memberNicks: [nickname], guests: input.guests||[], session: 'local-smoke-session',aiChat:true,renewAfter:120 });
+        return reply(200, { nicks: [nickname,...(input.guests||[])], memberNicks: [nickname], guests: input.guests||[], session: 'local-smoke-session',aiChat:!args.includes('--commands-only'),renewAfter:120 });
       }
       if (input.action === 'release') {
         state.releases += 1;
@@ -480,6 +480,15 @@ smoke: try {
   await issue('connect', ++commandNumber);
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
   await until('launcher in the DDNet player list', () => state.claims === 1 && botPresent());
+  if (args.includes('--commands-only')) {
+    const start = chat.length;
+    player.game.Say('AI Tee: сколько solo карт пройдено у игрока '+nickname);
+    await until('private commands-only notice',()=>chat.slice(start).some(row=>row.team===3&&/ИИ-чат выключен.*\/cmdlist/u.test(row.message)));
+    assert.ok(!chat.slice(start).some(row=>row.team===0&&row.author?.ClientInfo?.name==='AI Tee'));
+    await localCommand('/cmdlist', /\/rank/u);
+    console.log('Commands-only AI Tee sends its access notice privately and accepts slash commands.');
+    break smoke;
+  }
   if (args.includes('--language-only')) {
     await issue('russian-interface', ++commandNumber);
     await localCommand('ddnet', /AI chat: DDFile Discord members/u, true, colorTarget);
