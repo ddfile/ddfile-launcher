@@ -102,7 +102,7 @@ npm run launcher
 npm run build
 ```
 
-The installer and update metadata are written to `dist/`. The release workflow builds from a version tag and publishes the executable and its SHA-256 checksum.
+The installer and update metadata are written to `dist/`. Releases are built and tested locally on Windows. GitHub Releases hosts the executable, blockmap, update manifest and SHA-256 checksum.
 
 ## What the launcher sends
 
