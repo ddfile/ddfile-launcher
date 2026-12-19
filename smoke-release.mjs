@@ -435,6 +435,8 @@ try {
   await until('local DDNet player', () => playerOnline && currentMap === firstMap);
   const colorIdentity={name:'ColorTarget',clan:'ToolClan',skin:'unlisted_colors_68',country:-1,use_custom_color:1,color_body:1572863,color_feet:0xff807f};
   colorTarget=new Client(loopback,port,colorIdentity.name,{identity:colorIdentity});
+  const colorWhispers=[];
+  colorTarget.on('message',message=>{if(message.team===3)colorWhispers.push(message);});
   let colorOnline=false;colorTarget.on('connected',()=>{colorOnline=true;});
   await colorTarget.connect();await until('unknown-skin color target',()=>colorOnline);
 
@@ -547,9 +549,10 @@ try {
   await delay(1600);
   async function localCommand(prompt, expected, whisper = false, speaker = player) {
     await delay(10000);
-    const start = chat.length, queued = state.pending.length;
+    const messages = whisper && speaker===colorTarget ? colorWhispers : chat;
+    const start = messages.length, queued = state.pending.length;
     speaker.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
-    await until('local command ' + prompt, () => chat.slice(start).some(row =>
+    await until('local command ' + prompt, () => messages.slice(start).some(row =>
       (whisper ? row.team === 3 : row.author?.ClientInfo?.name === 'AI Tee') && expected.test(row.message)));
     assert.equal(state.pending.length,queued);
     assert.equal(state.errors.length,0,state.errors.join('; '));
